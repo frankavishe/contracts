@@ -119,3 +119,70 @@ def test_audit_with_pagespeed_then_signals_and_leads(monkeypatch, tmp_path):
     no_site_row = next(line for line in out.splitlines() if "No Site Clinic" in line)
     old_row = next(line for line in out.splitlines() if "Old Clinic" in line)
     assert " 1 " in no_site_row and " 2 " in old_row
+
+
+# --- Phase 3: dom-audit / dom-audits ---------------------------------------------------------
+
+def _fake_renderer(monkeypatch, pages):
+    from contextlib import nullcontext
+
+    from .fakes import FakeRenderer
+
+    renderer = FakeRenderer(pages)
+    monkeypatch.setattr(cli, "_make_renderer", lambda timeout: nullcontext(renderer))
+    return renderer
+
+
+def test_dom_audit_end_to_end(monkeypatch, tmp_path):
+    from .test_dom_service import html
+
+    _env(monkeypatch, tmp_path)
+    monkeypatch.setenv("FRICTION_SCREENSHOT_DIR", str(tmp_path / "shots"))
+    _seed(tmp_path)
+    _fake_web(monkeypatch)
+    assert runner.invoke(cli.app, ["audit", "--no-pagespeed"]).exit_code == 0
+
+    renderer = _fake_renderer(monkeypatch, {"https://old.co.tz/": html("dom_wordpress.html")})
+    result = runner.invoke(cli.app, ["dom-audit"])
+    assert result.exit_code == 0, result.output
+    assert "checked=1 signals=2 new=2 skipped=0" in result.output
+    assert renderer.calls == ["https://old.co.tz/"]  # the no-website lead is not rendered
+    assert list((tmp_path / "shots").glob("*.png"))
+
+    result = runner.invoke(cli.app, ["dom-audits"])
+    assert result.exit_code == 0
+    assert "Old Clinic" in result.output and "WordPress" in result.output
+    assert " no " in result.output  # WhatsApp column
+
+    result = runner.invoke(cli.app, ["signals", "--code", "no_whatsapp"])
+    assert "no_whatsapp" in result.output and "1 signal(s)" in result.output
+
+    again = runner.invoke(cli.app, ["dom-audit"])
+    assert "Nothing to check" in again.output
+
+    # the basic audit re-run keeps the DOM signals (FR-008)
+    assert runner.invoke(cli.app, ["audit", "--no-pagespeed", "--force"]).exit_code == 0
+    result = runner.invoke(cli.app, ["signals", "--code", "no_online_booking"])
+    assert "1 signal(s)" in result.output
+
+
+def test_dom_audit_browser_missing_exits_1_without_run(monkeypatch, tmp_path):
+    from sqlmodel import Session, select
+
+    from friction.db import make_engine
+    from friction.dom.render import BrowserMissing
+    from friction.models import Run
+
+    _env(monkeypatch, tmp_path)
+    _seed(tmp_path)
+    _fake_web(monkeypatch)
+
+    def missing(timeout):
+        raise BrowserMissing("Executable doesn't exist")
+
+    monkeypatch.setattr(cli, "_make_renderer", missing)
+    result = runner.invoke(cli.app, ["dom-audit"])
+    assert result.exit_code == 1
+    assert "playwright install chromium" in result.output
+    with Session(make_engine(str(tmp_path / "cli.db"))) as s:
+        assert s.exec(select(Run).where(Run.stage == "dom-audit")).all() == []

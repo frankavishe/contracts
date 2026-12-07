@@ -1,0 +1,59 @@
+"""Test doubles for the DOM stage: no browser is ever launched (Constitution V)."""
+
+from html.parser import HTMLParser
+from pathlib import Path
+
+from friction.dom.render import RenderedPage
+
+
+class _Extract(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links: list[list[str]] = []
+        self.frames: list[str] = []
+        self._open: list[str] | None = None
+
+    def handle_starttag(self, tag, attrs):
+        a = {k.lower(): (v or "") for k, v in attrs}
+        if tag == "iframe" and a.get("src"):
+            self.frames.append(a["src"])
+        href = a.get("href") if tag == "a" else None
+        href = href or a.get("data-href")
+        if href:
+            self._open = [href, ""]
+            self.links.append(self._open)
+
+    def handle_endtag(self, tag):
+        self._open = None
+
+    def handle_data(self, data):
+        if self._open is not None:
+            self._open[1] += data
+
+
+class FakeRenderer:
+    """Maps URL -> fixture HTML (str) or an Exception to raise."""
+
+    def __init__(self, pages: dict[str, str | Exception], *, screenshot_fails: bool = False,
+                 final_urls: dict[str, str] | None = None):
+        self.pages = pages
+        self.screenshot_fails = screenshot_fails
+        self.final_urls = final_urls or {}
+        self.calls: list[str] = []
+
+    def render(self, url: str, screenshot_path: str) -> RenderedPage:
+        self.calls.append(url)
+        result = self.pages[url]
+        if isinstance(result, Exception):
+            raise result
+        p = _Extract()
+        p.feed(result)
+        shot = None
+        if not self.screenshot_fails:
+            Path(screenshot_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(screenshot_path).write_bytes(b"PNG")
+            shot = screenshot_path
+        return RenderedPage(
+            requested_url=url, final_url=self.final_urls.get(url, url), status=200, html=result,
+            links=tuple((h.strip(), " ".join(t.split())) for h, t in p.links),
+            frame_urls=tuple(p.frames), screenshot_path=shot)

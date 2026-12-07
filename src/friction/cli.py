@@ -15,7 +15,9 @@ from friction.config import get_settings
 from friction.db import init_db, make_engine
 from friction.discovery.places import MAX_RESULTS, PlacesClient, PlacesError
 from friction.discovery.service import run_discovery
-from friction.models import Company, Run, Signal
+from friction.dom.render import BrowserMissing
+from friction.dom.service import DomAuditor, run_dom_audit
+from friction.models import Company, DomAudit, Run, Signal
 from friction.net import Pacer, make_client
 
 app = typer.Typer(help="Friction-spotting lead scraper.", no_args_is_help=True)
@@ -117,9 +119,75 @@ def audit(
         err_console.print(f"Notes: {run.error}")
 
 
+def _make_renderer(timeout: float):
+    """A context manager yielding a Renderer. Tests monkeypatch this (no browser in tests)."""
+    from friction.dom.playwright_renderer import PlaywrightRenderer
+
+    return PlaywrightRenderer(timeout)
+
+
+@app.command("dom-audit")
+def dom_audit(
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1)] = 10,
+    company: Annotated[int | None, typer.Option("--company", help="Check one company ID.")] = None,
+    force: Annotated[bool, typer.Option("--force", help="Ignore the staleness window.")] = False,
+    timeout: Annotated[float | None, typer.Option(
+        "--timeout", min=1, help="Page load timeout in seconds.")] = None,
+) -> None:
+    """Render home pages in a headless browser and record booking/WhatsApp signals."""
+    settings = get_settings()
+    engine = _engine()
+    with make_client(follow_redirects=True, timeout=20.0) as http:
+        pacer = Pacer(settings.min_interval)
+        try:
+            with _make_renderer(timeout or settings.dom_timeout) as renderer:
+                auditor = DomAuditor(renderer, robots=RobotsChecker(http, pacer), pacer=pacer,
+                                     screenshot_dir=settings.screenshot_dir)
+                try:
+                    run = run_dom_audit(engine, auditor, limit=limit, company_id=company,
+                                        force=force, stale_days=settings.dom_stale_days)
+                except Exception as exc:
+                    err_console.print(f"[red]DOM audit failed:[/red] {exc}")
+                    raise typer.Exit(1)
+        except BrowserMissing:
+            err_console.print("[red]Chromium is not installed.[/red] "
+                              "Run: uv run playwright install chromium")
+            raise typer.Exit(1)
+    console.print(f"Run #{run.id}: checked={run.found} signals={run.new + run.updated} "
+                  f"new={run.new} skipped={run.skipped}")
+    if run.found == 0 and run.skipped == 0:
+        console.print("Nothing to check. Run 'friction audit' first, or use --force.")
+    if run.error:
+        err_console.print(f"Notes: {run.error}")
+
+
+@app.command("dom-audits")
+def dom_audits(
+    company: Annotated[int | None, typer.Option("--company", help="Only this company ID.")] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n")] = 20,
+) -> None:
+    """List conversion (DOM) audits, newest first."""
+    with Session(_engine()) as session:
+        stmt = select(DomAudit, Company).join(Company)
+        if company is not None:
+            stmt = stmt.where(DomAudit.company_id == company)
+        stmt = stmt.order_by(col(DomAudit.audited_at).desc(), col(DomAudit.id).desc()).limit(limit)
+        rows = session.exec(stmt).all()
+    table = Table("id", "company", "name", "time", "final url", "stack", "booking", "whatsapp",
+                  "error")
+    for d, c in rows:
+        wa = "?" if d.has_whatsapp is None else ("yes" if d.has_whatsapp else "no")
+        table.add_row(str(d.id), str(c.id), c.name, f"{d.audited_at:%Y-%m-%d %H:%M}",
+                      d.final_url or "—", ", ".join(d.stack) or "-", d.booking_provider or "-",
+                      wa, d.error or "")
+    console.print(table)
+    console.print(f"{len(rows)} DOM audit(s)")
+
+
 def _evidence_summary(evidence: dict) -> str:
     parts = [f"{k}={v}" for k, v in evidence.items()
-             if v is not None and k not in ("checked", "report_url", "source", "place_id")]
+             if v is not None and k not in ("checked", "report_url", "source", "place_id",
+                                                   "dom_audit_id")]
     return ", ".join(parts)[:120]
 
 

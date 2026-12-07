@@ -13,9 +13,10 @@ from friction.audit.detectors import DETECTORS, Finding, detect
 from friction.audit.fetch import SiteSnapshot, fetch_site
 from friction.audit.pagespeed import PageSpeedClient, PageSpeedError
 from friction.audit.robots import RobotsChecker
-from friction.models import Audit, Company, Run, Signal, utcnow
+from friction.audit.signals import sync_signals
+from friction.models import Audit, Company, Run, utcnow
 
-ALL_CODES = frozenset(d.__name__ for d in DETECTORS)  # detector name == signal code
+AUDIT_CODES = frozenset(d.__name__ for d in DETECTORS)  # detector name == signal code
 
 
 @dataclass
@@ -43,7 +44,7 @@ class Auditor:
             return AuditOutcome(None, detect(company, None, None))
         snap = fetch_site(self.client, company.website, self.robots, self.pacer, self.sleep)
         if snap.blocked_by_robots:
-            return AuditOutcome(snap, [], ["blocked by robots.txt"], ALL_CODES)
+            return AuditOutcome(snap, [], ["blocked by robots.txt"], AUDIT_CODES)
         psi, notes = None, []
         if self.pagespeed is not None and snap.reachable:
             try:
@@ -67,29 +68,6 @@ def select_companies(session: Session, *, limit: int, company_id: int | None = N
         stmt = stmt.where(col(Company.id).not_in(recent))
     stmt = stmt.order_by(col(Company.review_count).desc(), col(Company.id)).limit(limit)
     return list(session.exec(stmt).all())
-
-
-def sync_signals(session: Session, company_id: int, audit_id: int,
-                 outcome: AuditOutcome) -> tuple[int, int]:
-    """Upsert detected signals and delete ones no longer detected. Returns (new, updated)."""
-    existing = {s.code: s for s in session.exec(
-        select(Signal).where(Signal.company_id == company_id)).all()}
-    new = updated = 0
-    for f in outcome.findings:
-        sig = existing.pop(f.code, None)
-        if sig is None:
-            session.add(Signal(company_id=company_id, audit_id=audit_id, code=f.code,
-                               severity=f.severity, evidence=dict(f.evidence)))
-            new += 1
-        else:
-            sig.severity, sig.evidence, sig.audit_id = f.severity, dict(f.evidence), audit_id
-            sig.detected_at = utcnow()
-            session.add(sig)
-            updated += 1
-    for code, sig in existing.items():
-        if code not in outcome.unchecked:
-            session.delete(sig)
-    return new, updated
 
 
 def run_audit(engine: Engine, auditor: Auditor, *, limit: int = 20,
@@ -121,7 +99,8 @@ def run_audit(engine: Engine, auditor: Auditor, *, limit: int = 20,
                     )
                     session.add(audit)
                     session.flush()
-                    new, updated = sync_signals(session, cid, audit.id, outcome)
+                    new, updated = sync_signals(session, cid, audit.id, outcome.findings,
+                                                owned=AUDIT_CODES, unchecked=outcome.unchecked)
                     run.found += 1
                     run.new += new
                     run.updated += updated

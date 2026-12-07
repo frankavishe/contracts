@@ -30,9 +30,26 @@ Signals, each with stored evidence: `no_website` (9), `site_unreachable` (8), `s
 `slow_mobile` (6–8, needs `PAGESPEED_API_KEY`), `no_mobile_viewport` (5),
 `no_contact_or_booking` (5), `no_https_redirect` (4). robots.txt is honoured.
 
+## Usage (Phase 3 — conversion DOM audit)
+```powershell
+uv run playwright install chromium         # one-time browser setup
+uv run friction dom-audit -n 10            # leads whose last audit reached the site
+uv run friction dom-audit --company 12 --force --timeout 30
+uv run friction dom-audits                 # stack, booking provider, WhatsApp per lead
+uv run friction signals --code no_online_booking
+```
+Renders each home page in headless Chromium (mobile viewport), so booking widgets and WhatsApp
+buttons added by scripts are seen. Signals: `no_online_booking` (6; checks Calendly,
+SimplyBook.me, Setmore, Acuity, Fresha, Square Appointments, Booksy, booking links and date forms)
+and `no_whatsapp` (5). The site platform (WordPress, Wix, Shopify, …) is stored on the DOM audit,
+not as a signal. A screenshot per page goes to `screenshots/`. Each stage only adds or removes its
+own signal codes, so `audit` and `dom-audit` can be re-run in any order.
+Settings: `FRICTION_DOM_TIMEOUT` (20), `FRICTION_DOM_STALE_DAYS` (7),
+`FRICTION_SCREENSHOT_DIR` (`screenshots`).
+
 ## Phases
 1. `001-discovery`: Google Places discovery into SQLite ✅
 2. `002-audit`: website, SSL, mobile speed and contact checks ✅
-3. `003-conversion-dom`: JS booking widgets, WhatsApp and stack detection with Playwright
+3. `003-conversion-dom`: JS booking widgets, WhatsApp and stack detection with Playwright ✅
 4. `004-scoring-export`: ranked CSV with outreach drafts
 5. `005-dashboard`: review UI
