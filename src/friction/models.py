@@ -101,7 +101,23 @@ class LeadReview(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     company_id: int = Field(foreign_key="company.id", index=True, unique=True)
-    status: str = Field(default="new")  # new | to_contact | contacted | rejected
+    status: str = Field(default="new")  # new | to_contact | contacted | replied | rejected
     note: str | None = None
     draft: str | None = None  # user-edited draft; None = use the generated one
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class OutreachMessage(SQLModel, table=True):
+    """One confirmed send attempt for one lead (phase 6). Never updated or deleted."""
+
+    __tablename__ = "outreach_message"
+
+    id: int | None = Field(default=None, primary_key=True)
+    company_id: int = Field(foreign_key="company.id", index=True)
+    run_id: int | None = Field(default=None, foreign_key="run.id")
+    recipient: str
+    subject: str  # 1–200 characters, no line breaks
+    body: str  # the exact text sent, signature and opt-out included
+    sent_at: datetime = Field(default_factory=utcnow, index=True)
+    status: str  # sent | failed
+    error: str | None = None  # scrubbed of the password, ≤ 500 characters

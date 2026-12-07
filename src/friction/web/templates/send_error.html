@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Not sent{% endblock %}
+{% block content %}
+<h1>Not sent</h1>
+<p class="error">{{ reason }}</p>
+<p><a href="/leads/{{ company_id }}#send">← Back to the lead</a></p>
+{% endblock %}

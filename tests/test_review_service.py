@@ -101,3 +101,49 @@ def test_ranked_leads_filters(engine):
         assert [lead.rank for lead in ranked_leads(s, exclude_statuses=["new"])] == [1, 2]
         assert count_leads(s, exclude_statuses=["rejected"]) == 2
         assert count_leads(s, code="no_whatsapp", statuses=["rejected"]) == 1
+
+
+# --- Phase 6: replied, set_status, lead_draft --------------------------------------------------
+
+def test_replied_status_and_filter(engine):
+    from friction.review.service import STATUSES
+    a = seed(engine, "A", [("no_whatsapp", 5)])
+    seed(engine, "B", [("no_whatsapp", 5)])
+    run_scoring(engine)
+    assert "replied" in STATUSES
+    with Session(engine) as s:
+        set_review(s, a, "replied")
+        assert [lead.company.id for lead in ranked_leads(s, statuses=["replied"])] == [a]
+        assert count_leads(s, statuses=["replied"]) == 1
+
+
+def test_set_status_keeps_note_and_draft(engine):
+    from friction.review.service import set_status
+    cid = seed(engine, "A", [("no_whatsapp", 5)])
+    with Session(engine) as s:
+        set_review(s, cid, "to_contact", "call Monday")
+        save_draft(s, cid, "My text")
+        review = set_status(s, cid, "contacted")
+        assert (review.status, review.note, review.draft) == ("contacted", "call Monday",
+                                                              "My text")
+        with pytest.raises(ValueError):
+            set_status(s, cid, "bogus")
+        assert get_review(s, cid).status == "contacted"
+
+
+def test_lead_draft_matches_scored_order_and_prefers_edit(engine):
+    from friction.models import Company
+    from friction.review.service import lead_draft, scored_signals
+    from friction.scoring.drafts import outreach_draft
+    cid = seed(engine, "A", [("no_whatsapp", 5), ("slow_mobile", 8)])
+    with Session(engine) as s:
+        company = s.get(Company, cid)
+        assert scored_signals(s, cid) == []  # not scored yet
+    run_scoring(engine)
+    with Session(engine) as s:
+        company = s.get(Company, cid)
+        scored = scored_signals(s, cid)
+        assert [sig.code for sig in scored] == ["slow_mobile", "no_whatsapp"]
+        assert lead_draft(s, company) == outreach_draft(company, scored)
+        save_draft(s, cid, "Edited")
+        assert lead_draft(s, company) == "Edited"

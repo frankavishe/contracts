@@ -12,8 +12,11 @@ from sqlmodel import Session, col, select
 
 from friction.config import Settings, get_settings
 from friction.models import Company, DomAudit, LeadScore, Signal, utcnow
+from friction.outreach.sender import Sender, SmtpSender, smtp_problems
+from friction.outreach.service import (SendRefused, block_reason, default_subject, history,
+                                       last_recipient, mark_replied, prepare, send_outreach)
 from friction.review.service import (STATUSES, effective_draft, get_review, get_reviews,
-                                     save_draft, set_review, status_of)
+                                     save_draft, scored_signals, set_review, status_of)
 from friction.scoring.drafts import outreach_draft
 from friction.scoring.export import export_csv_bytes
 from friction.scoring.service import CLOSED, ranked_leads, run_scoring
@@ -33,8 +36,10 @@ def same_origin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Cross-origin request refused")
 
 
-def create_app(engine: Engine, settings: Settings | None = None) -> FastAPI:
+def create_app(engine: Engine, settings: Settings | None = None,
+               sender: Sender | None = None) -> FastAPI:
     settings = settings or get_settings()
+    sender = sender or SmtpSender(settings)
     screenshot_root = Path(settings.screenshot_dir).resolve()
     templates = Jinja2Templates(directory=TEMPLATES)
     templates.env.globals["STATUSES"] = STATUSES
@@ -75,8 +80,12 @@ def create_app(engine: Engine, settings: Settings | None = None) -> FastAPI:
                       filters={"min_score": min_score, "code": code, "status": status,
                                "limit": limit})
 
+    def refused(request: Request, company_id: int, exc: SendRefused):
+        return render(request, "send_error.html", status_code=exc.http_status,
+                      company_id=company_id, reason=exc.reason)
+
     @app.get("/leads/{company_id}")
-    def lead(request: Request, company_id: int, db: Db):
+    def lead(request: Request, company_id: int, db: Db, sent: int = 0, failed: int = 0):
         company = db.get(Company, company_id)
         if company is None:
             return not_found(request)
@@ -87,15 +96,48 @@ def create_app(engine: Engine, settings: Settings | None = None) -> FastAPI:
         dom = db.exec(select(DomAudit).where(DomAudit.company_id == company_id)
                       .order_by(col(DomAudit.audited_at).desc())).first()
         review = get_review(db, company_id)
-        by_code = {s.code: s for s in signals}
-        scored = ([by_code[k] for k in lead_score.codes if k in by_code]
-                  if lead_score is not None else [])
+        scored = scored_signals(db, company_id)
         return render(request, "lead.html", company=company, lead_score=lead_score,
                       signals=signals, dom=dom, review=review, status=status_of(review),
                       closed=company.business_status == CLOSED,
                       draft=effective_draft(company, scored, review),
                       generated=outreach_draft(company, scored),
-                      edited=review is not None and review.draft is not None)
+                      edited=review is not None and review.draft is not None,
+                      smtp_problems=smtp_problems(settings),
+                      send_block=block_reason(db, settings, company),
+                      default_subject=default_subject(company),
+                      last_recipient=last_recipient(db, company_id) or "",
+                      messages=history(db, company_id), just_sent=bool(sent),
+                      just_failed=bool(failed))
+
+    @app.get("/leads/{company_id}/send")
+    def send_preview(request: Request, company_id: int, db: Db, to: str = "",
+                     subject: str = ""):
+        try:
+            preview = prepare(db, settings, company_id, to, subject)
+        except SendRefused as exc:
+            return refused(request, company_id, exc)
+        return render(request, "send_confirm.html", p=preview)
+
+    @app.post("/leads/{company_id}/send", dependencies=guarded)
+    def send(request: Request, company_id: int,
+             to: Annotated[str, Form()] = "", subject: Annotated[str, Form()] = "",
+             digest: Annotated[str, Form()] = "", again: Annotated[str, Form()] = ""):
+        try:
+            message = send_outreach(engine, sender, settings, company_id, to, subject,
+                                    expected_digest=digest, again=again == "1")
+        except SendRefused as exc:
+            return refused(request, company_id, exc)
+        flag = "sent" if message.status == "sent" else "failed"
+        return redirect(f"/leads/{company_id}?{flag}=1")
+
+    @app.post("/leads/{company_id}/replied", dependencies=guarded)
+    def replied(request: Request, company_id: int, db: Db):
+        try:
+            mark_replied(db, company_id)
+        except SendRefused as exc:
+            return refused(request, company_id, exc)
+        return redirect(f"/leads/{company_id}")
 
     @app.post("/leads/{company_id}/review", dependencies=guarded)
     def review(request: Request, company_id: int, db: Db,

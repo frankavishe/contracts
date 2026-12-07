@@ -1,3 +1,4 @@
+from sqlmodel import Session, select
 from typer.testing import CliRunner
 
 from friction import cli
@@ -259,7 +260,7 @@ def test_dashboard_runs_uvicorn_on_localhost(monkeypatch, tmp_path):
     result = runner.invoke(cli.app, ["dashboard"])
     assert result.exit_code == 0, result.output
     assert "Dashboard on http://127.0.0.1:8000" in result.output
-    assert "Nothing is sent" in result.output and "Warning" not in result.output
+    assert "only when you confirm" in result.output and "Warning" not in result.output
     [(served, kw)] = calls
     assert isinstance(served, FastAPI) and kw == {"host": "127.0.0.1", "port": 8000}
 
@@ -275,3 +276,81 @@ def test_dashboard_warns_on_public_host(monkeypatch, tmp_path):
     assert "no login" in result.output
     assert calls == [{"host": "0.0.0.0", "port": 9000}]
     assert runner.invoke(cli.app, ["dashboard", "--port", "0"]).exit_code == 2
+
+
+# --- Phase 6: send ------------------------------------------------------------------------------
+
+def _send_env(monkeypatch, tmp_path, **extra):
+    from friction.review.service import set_review
+    from friction.scoring.service import run_scoring
+
+    from .fakes import FakeSender
+
+    _env(monkeypatch, tmp_path)
+    for k, v in {"SMTP_HOST": "localhost", "SMTP_PORT": "1025", "SMTP_SECURITY": "none",
+                 "SMTP_FROM": "me@example.com", "SMTP_FROM_NAME": "Me", **extra}.items():
+        monkeypatch.setenv(k, v)
+    engine = _seed_leads(tmp_path)
+    run_scoring(engine)
+    with Session(engine) as s:
+        set_review(s, 1, "to_contact")
+    sender = FakeSender()
+    monkeypatch.setattr(cli, "_make_sender", lambda settings: sender)
+    return engine, sender
+
+
+def _sends(engine):
+    from friction.models import OutreachMessage
+
+    with Session(engine) as s:
+        return s.exec(select(OutreachMessage)).all()
+
+
+def test_send_declined_stores_nothing(monkeypatch, tmp_path):
+    engine, sender = _send_env(monkeypatch, tmp_path)
+    result = runner.invoke(cli.app, ["send", "--company", "1", "--to", "a@b.co.tz"], input="n\n")
+    assert result.exit_code == 0, result.output
+    assert "Subject: A quick note about Slow Clinic" in result.output
+    assert "no thanks" in result.output and "Not sent." in result.output
+    assert sender.sent == [] and _sends(engine) == []
+
+
+def test_send_yes_sends_and_records(monkeypatch, tmp_path):
+    from friction.models import LeadReview
+
+    engine, sender = _send_env(monkeypatch, tmp_path)
+    result = runner.invoke(cli.app, ["send", "--company", "1", "--to", "a@b.co.tz",
+                                     "--subject", "Hi", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert "Sent to a@b.co.tz (run #" in result.output and "contacted" in result.output
+    [mail] = sender.sent
+    assert mail["Subject"] == "Hi"
+    with Session(engine) as s:
+        assert s.exec(select(LeadReview).where(LeadReview.company_id == 1)).one().status == \
+            "contacted"
+    assert "send" in runner.invoke(cli.app, ["runs"]).output
+
+
+def test_send_refusals_exit_2(monkeypatch, tmp_path):
+    engine, sender = _send_env(monkeypatch, tmp_path)
+    assert runner.invoke(cli.app, ["send", "--company", "2", "--to", "a@b.co.tz",
+                                   "--yes"]).exit_code == 2  # status new
+    assert runner.invoke(cli.app, ["send", "--company", "1", "--to", "bad",
+                                   "--yes"]).exit_code == 2
+    monkeypatch.setenv("SMTP_HOST", "")
+    result = runner.invoke(cli.app, ["send", "--company", "1", "--to", "a@b.co.tz", "--yes"])
+    assert result.exit_code == 2 and "SMTP_HOST" in result.output
+    assert sender.sent == [] and _sends(engine) == []
+
+
+def test_send_failure_exit_1_hides_password(monkeypatch, tmp_path):
+    import smtplib
+
+    engine, sender = _send_env(monkeypatch, tmp_path, SMTP_SECURITY="starttls",
+                               SMTP_USER="me", SMTP_PASSWORD="hunter2")
+    sender.fail = smtplib.SMTPAuthenticationError(535, b"rejected hunter2")
+    result = runner.invoke(cli.app, ["send", "--company", "1", "--to", "a@b.co.tz", "--yes"])
+    assert result.exit_code == 1 and "Sending failed" in result.output
+    assert "hunter2" not in result.output
+    [m] = _sends(engine)
+    assert m.status == "failed"

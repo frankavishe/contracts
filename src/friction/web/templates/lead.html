@@ -65,11 +65,14 @@
     <button type="submit">Save review</button>
     {% if review %}<span class="muted">Last changed {{ review.updated_at.strftime("%Y-%m-%d %H:%M") }} UTC</span>{% endif %}
   </form>
+  {% if status == "contacted" %}
+  <form method="post" action="/leads/{{ company.id }}/replied"><p><button class="secondary" type="submit">Mark replied</button></p></form>
+  {% endif %}
 </section>
 
 <section class="card">
   <h2>Outreach draft</h2>
-  <p class="muted">Nothing is sent from here. Copy the draft into your own email or WhatsApp after reviewing it.</p>
+  <p class="muted">Emails are sent only when you confirm them, one lead at a time. You can also copy the draft into your own email or WhatsApp.</p>
   <form method="post" action="/leads/{{ company.id }}/draft">
     <textarea name="draft" rows="12" maxlength="10000">{{ draft }}</textarea>
     <p><button type="submit">Save draft</button> <span class="muted">Save it empty to restore the generated draft.</span></p>
@@ -78,5 +81,42 @@
   <h3>Generated draft (from the current signals)</h3>
   <pre class="draft">{{ generated }}</pre>
   {% endif %}
+</section>
+
+<section class="card" id="send">
+  <h2>Send email</h2>
+  {% if just_sent %}<p class="success">Email sent. The lead is now "contacted".</p>{% endif %}
+  {% if just_failed and messages %}<p class="error">Sending failed: {{ messages[0].error }}</p>{% endif %}
+  {% if smtp_problems %}
+  <p class="notice">Sending is not configured: missing or invalid {{ smtp_problems | join(", ") }}. Set them in <code>.env</code> and restart the dashboard.</p>
+  {% elif send_block %}
+  <p class="notice">{{ send_block }}</p>
+  {% endif %}
+  <form method="get" action="/leads/{{ company.id }}/send">
+    <fieldset{% if smtp_problems or send_block %} disabled{% endif %}>
+      <p><label>To<br><input type="email" name="to" value="{{ last_recipient }}" size="40" maxlength="254" required></label></p>
+      <p><label>Subject<br><input type="text" name="subject" value="{{ default_subject }}" size="60" maxlength="200"></label></p>
+      <p><button type="submit">Send…</button> <span class="muted">You will see the full message before anything is sent.</span></p>
+    </fieldset>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Message history</h2>
+  {% if messages %}
+  <table>
+    <thead><tr><th>time (UTC)</th><th>to</th><th>subject</th><th>result</th></tr></thead>
+    <tbody>
+    {% for m in messages %}
+      <tr>
+        <td class="muted">{{ m.sent_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td>{{ m.recipient }}</td>
+        <td>{{ m.subject }}<details><summary class="muted">message</summary><pre class="draft">{{ m.body }}</pre></details></td>
+        <td>{{ m.status }}{% if m.error %}<br><span class="muted">{{ m.error }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No emails sent to this lead.</p>{% endif %}
 </section>
 {% endblock %}
