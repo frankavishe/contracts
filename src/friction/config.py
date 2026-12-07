@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     google_places_api_key: SecretStr | None = Field(default=None, alias="GOOGLE_PLACES_API_KEY")
     db_path: str = Field(default="friction.db", alias="FRICTION_DB")
     min_interval: float = Field(default=1.0, alias="FRICTION_MIN_INTERVAL")
+    pagespeed_api_key: SecretStr | None = Field(default=None, alias="PAGESPEED_API_KEY")
+    audit_stale_days: int = Field(default=7, alias="FRICTION_AUDIT_STALE_DAYS")
 
 
 def get_settings() -> Settings:

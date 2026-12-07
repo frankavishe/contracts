@@ -6,13 +6,16 @@ from typing import Annotated
 import typer
 from rich.console import Console
 from rich.table import Table
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, func, select
 
+from friction.audit.pagespeed import PageSpeedClient
+from friction.audit.robots import RobotsChecker
+from friction.audit.service import Auditor, run_audit
 from friction.config import get_settings
 from friction.db import init_db, make_engine
 from friction.discovery.places import MAX_RESULTS, PlacesClient, PlacesError
 from friction.discovery.service import run_discovery
-from friction.models import Company, Run
+from friction.models import Company, Run, Signal
 from friction.net import Pacer, make_client
 
 app = typer.Typer(help="Friction-spotting lead scraper.", no_args_is_help=True)
@@ -62,18 +65,85 @@ def leads(
 ) -> None:
     """List stored companies, most-reviewed first."""
     with Session(_engine()) as session:
-        stmt = select(Company)
+        counts = (select(Signal.company_id, func.count().label("n"))
+                  .group_by(Signal.company_id).subquery())
+        stmt = select(Company, func.coalesce(counts.c.n, 0)).outerjoin(
+            counts, counts.c.company_id == Company.id)
         if not show_all:
             stmt = stmt.where((Company.business_status != "CLOSED_PERMANENTLY")
                               | col(Company.business_status).is_(None))
         stmt = stmt.order_by(col(Company.review_count).desc()).limit(limit)
         rows = session.exec(stmt).all()
-    table = Table("id", "name", "rating", "reviews", "website", "phone")
-    for c in rows:
+    table = Table("id", "name", "rating", "reviews", "signals", "website", "phone")
+    for c, n_signals in rows:
         table.add_row(str(c.id), c.name, f"{c.rating:.1f}" if c.rating else "—",
-                      str(c.review_count), c.website or "—", c.phone or "—")
+                      str(c.review_count), str(n_signals), c.website or "—", c.phone or "—")
     console.print(table)
     console.print(f"{len(rows)} lead(s)")
+
+
+@app.command()
+def audit(
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1)] = 20,
+    company: Annotated[int | None, typer.Option("--company", help="Audit one company ID.")] = None,
+    force: Annotated[bool, typer.Option("--force", help="Ignore the staleness window.")] = False,
+    no_pagespeed: Annotated[bool, typer.Option("--no-pagespeed",
+                                               help="Skip the slow_mobile check.")] = False,
+) -> None:
+    """Check company websites and record friction signals with evidence."""
+    settings = get_settings()
+    key = settings.pagespeed_api_key.get_secret_value() if settings.pagespeed_api_key else ""
+    if not key and not no_pagespeed:
+        err_console.print("[yellow]PAGESPEED_API_KEY is not set:[/yellow] skipping the "
+                          "slow_mobile check (use --no-pagespeed to silence this).")
+    engine = _engine()
+    with make_client(follow_redirects=True, timeout=20.0) as http:
+        pacer = Pacer(settings.min_interval)
+        pagespeed = (PageSpeedClient(http, key, Pacer(settings.min_interval))
+                     if key and not no_pagespeed else None)
+        auditor = Auditor(http, robots=RobotsChecker(http, pacer), pagespeed=pagespeed,
+                          pacer=pacer)
+        try:
+            run = run_audit(engine, auditor, limit=limit, company_id=company, force=force,
+                            stale_days=settings.audit_stale_days)
+        except Exception as exc:
+            err_console.print(f"[red]Audit failed:[/red] {exc}")
+            raise typer.Exit(1)
+    console.print(f"Run #{run.id}: audited={run.found} signals={run.new + run.updated} "
+                  f"new={run.new} skipped={run.skipped}")
+    if run.found == 0 and run.skipped == 0:
+        console.print("Nothing to audit. All leads were audited recently (use --force).")
+    if run.error:
+        err_console.print(f"Notes: {run.error}")
+
+
+def _evidence_summary(evidence: dict) -> str:
+    parts = [f"{k}={v}" for k, v in evidence.items()
+             if v is not None and k not in ("checked", "report_url", "source", "place_id")]
+    return ", ".join(parts)[:120]
+
+
+@app.command()
+def signals(
+    company: Annotated[int | None, typer.Option("--company", help="Only this company ID.")] = None,
+    code: Annotated[str | None, typer.Option("--code", help="Only this signal code.")] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n")] = 50,
+) -> None:
+    """List stored friction signals, highest severity first."""
+    with Session(_engine()) as session:
+        stmt = select(Signal, Company).join(Company)
+        if company is not None:
+            stmt = stmt.where(Signal.company_id == company)
+        if code:
+            stmt = stmt.where(Signal.code == code)
+        stmt = stmt.order_by(col(Signal.severity).desc(), col(Company.id)).limit(limit)
+        rows = session.exec(stmt).all()
+    table = Table("company", "name", "code", "sev", "evidence")
+    for sig, c in rows:
+        table.add_row(str(c.id), c.name, sig.code, str(sig.severity),
+                      _evidence_summary(sig.evidence))
+    console.print(table)
+    console.print(f"{len(rows)} signal(s)")
 
 
 @app.command()

@@ -8,6 +8,7 @@ and `.specify/memory/constitution.md`.
 ```powershell
 uv sync
 Copy-Item .env.example .env   # set GOOGLE_PLACES_API_KEY (Places API (New) enabled)
+                              # optional: PAGESPEED_API_KEY (PageSpeed Insights API enabled)
 uv run pytest
 ```
 
@@ -18,10 +19,20 @@ uv run friction leads
 uv run friction runs
 ```
 
+## Usage (Phase 2 — audit)
+```powershell
+uv run friction audit -n 20              # skips leads audited in the last 7 days
+uv run friction audit --company 12 --force
+uv run friction signals                  # highest severity first
+uv run friction signals --code slow_mobile
+```
+Signals, each with stored evidence: `no_website` (9), `site_unreachable` (8), `ssl_invalid` (7),
+`slow_mobile` (6–8, needs `PAGESPEED_API_KEY`), `no_mobile_viewport` (5),
+`no_contact_or_booking` (5), `no_https_redirect` (4). robots.txt is honoured.
+
 ## Phases
 1. `001-discovery`: Google Places discovery into SQLite ✅
-2. `002-site-health`: website and SSL checks
-3. `003-pagespeed`: mobile performance
-4. `004-conversion-dom`: booking, WhatsApp and stack detection with Playwright
-5. `005-scoring-export`: ranked CSV with outreach drafts
-6. `006-dashboard`: review UI
+2. `002-audit`: website, SSL, mobile speed and contact checks ✅
+3. `003-conversion-dom`: JS booking widgets, WhatsApp and stack detection with Playwright
+4. `004-scoring-export`: ranked CSV with outreach drafts
+5. `005-dashboard`: review UI
