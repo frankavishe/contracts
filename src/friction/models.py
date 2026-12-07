@@ -81,3 +81,14 @@ class DomAudit(SQLModel, table=True):
     has_whatsapp: bool | None = None  # None when the page was not checked
     screenshot_path: str | None = None
     error: str | None = None
+
+
+class LeadScore(SQLModel, table=True):
+    __tablename__ = "lead_score"
+
+    id: int | None = Field(default=None, primary_key=True)
+    company_id: int = Field(foreign_key="company.id", index=True, unique=True)
+    run_id: int | None = Field(default=None, foreign_key="run.id")
+    score: int = Field(default=0, ge=0)
+    codes: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    scored_at: datetime = Field(default_factory=utcnow, index=True)

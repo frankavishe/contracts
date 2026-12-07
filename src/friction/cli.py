@@ -1,6 +1,7 @@
 """`friction` command-line interface."""
 
 import sys
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -17,8 +18,10 @@ from friction.discovery.places import MAX_RESULTS, PlacesClient, PlacesError
 from friction.discovery.service import run_discovery
 from friction.dom.render import BrowserMissing
 from friction.dom.service import DomAuditor, run_dom_audit
-from friction.models import Company, DomAudit, Run, Signal
+from friction.models import Company, DomAudit, Run, Signal, utcnow
 from friction.net import Pacer, make_client
+from friction.scoring.export import run_export
+from friction.scoring.service import ranked_leads, run_scoring
 
 app = typer.Typer(help="Friction-spotting lead scraper.", no_args_is_help=True)
 console = Console()
@@ -212,6 +215,57 @@ def signals(
                       _evidence_summary(sig.evidence))
     console.print(table)
     console.print(f"{len(rows)} signal(s)")
+
+
+@app.command()
+def score(
+    company: Annotated[int | None, typer.Option("--company", help="Score one company ID.")] = None,
+) -> None:
+    """Score leads from their stored signals (sum of severities)."""
+    try:
+        run = run_scoring(_engine(), company_id=company)
+    except Exception as exc:
+        err_console.print(f"[red]Scoring failed:[/red] {exc}")
+        raise typer.Exit(1)
+    console.print(f"Run #{run.id}: scored={run.found} leads={run.new} changed={run.updated}")
+
+
+@app.command()
+def scores(
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1)] = 20,
+    min_score: Annotated[int, typer.Option("--min-score", min=1)] = 1,
+) -> None:
+    """List scored leads, best first (stored scores; run 'score' to refresh)."""
+    with Session(_engine()) as session:
+        leads = ranked_leads(session, min_score=min_score, limit=limit)
+    if not leads:
+        console.print("No scored leads. Run the audits, then 'friction score'.")
+        return
+    table = Table("rank", "id", "name", "score", "codes", "phone", "website")
+    for lead in leads:
+        c = lead.company
+        table.add_row(str(lead.rank), str(c.id), c.name, str(lead.lead_score.score),
+                      ", ".join(lead.lead_score.codes), c.phone or "—", c.website or "—")
+    console.print(table)
+    console.print(f"{len(leads)} lead(s)")
+
+
+@app.command()
+def export(
+    output: Annotated[Path | None, typer.Option("--output", "-o", help="CSV path.")] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1)] = 50,
+    min_score: Annotated[int, typer.Option("--min-score", min=1)] = 1,
+) -> None:
+    """Re-score, then write the top leads with outreach drafts to a CSV. Sends nothing."""
+    path = output or Path(get_settings().export_dir) / f"leads-{utcnow():%Y%m%d}.csv"
+    try:
+        run = run_export(_engine(), path, min_score=min_score, limit=limit)
+    except OSError as exc:
+        err_console.print(f"[red]Could not write {path}:[/red] {exc}")
+        raise typer.Exit(1)
+    console.print(f"Exported {run.found} lead(s) to {path}")
+    if run.found == 0:
+        console.print("No leads to export. Run the audits first, or lower --min-score.")
 
 
 @app.command()

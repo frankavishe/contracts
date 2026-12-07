@@ -26,7 +26,7 @@
 - **Run**: new `stage` values.
   - `score`: `query` = `"all"` or `"company #<id>"`. `found` = companies scored, `new` = companies
     with a score > 0, `updated` = companies whose score value changed (including newly scored
-    ones), `skipped` = closed companies whose score was removed.
+    ones), `skipped` = permanently closed companies (not scored; any old row is deleted).
   - `export`: `query` = the output path. `found` = rows written, `skipped` = scored leads beyond
     the limit. Status is `failed` with the error if the file cannot be written.
 

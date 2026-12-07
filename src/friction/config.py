@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     dom_timeout: float = Field(default=20.0, alias="FRICTION_DOM_TIMEOUT")
     dom_stale_days: int = Field(default=7, alias="FRICTION_DOM_STALE_DAYS")
     screenshot_dir: str = Field(default="screenshots", alias="FRICTION_SCREENSHOT_DIR")
+    export_dir: str = Field(default="exports", alias="FRICTION_EXPORT_DIR")
 
 
 def get_settings() -> Settings:

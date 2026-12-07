@@ -11,7 +11,7 @@
 - Shows the ranking from stored scores without re-scoring. Columns: rank, company id, name, score,
   codes (comma-joined), phone or `—`, website or `—`. Highest score first (research R7).
 - `--limit/-n` defaults to 20. `--min-score` defaults to 1.
-- With no scored leads it prints `No scored leads. Run 'friction score' first.`.
+- With no scored leads it prints `No scored leads. Run the audits, then 'friction score'.`.
 
 ## `friction export [--output PATH] [--limit N] [--min-score S]`
 - Re-scores first (a `score` run), then writes the CSV (columns in data-model.md) and records a
