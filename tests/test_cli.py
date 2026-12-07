@@ -47,3 +47,75 @@ def test_discover_then_leads(monkeypatch, tmp_path):
 
     result = runner.invoke(cli.app, ["runs"])
     assert "success" in result.output
+
+
+def _seed(tmp_path):
+    from sqlmodel import Session
+
+    from friction.db import init_db, make_engine
+    from friction.models import Company
+
+    engine = make_engine(str(tmp_path / "cli.db"))
+    init_db(engine)
+    with Session(engine) as s:
+        s.add(Company(place_id="A", name="No Site Clinic", review_count=10))
+        s.add(Company(place_id="B", name="Old Clinic", review_count=5,
+                      website="https://old.co.tz"))
+        s.commit()
+
+
+def _fake_web(monkeypatch):
+    import httpx
+
+    from .test_audit_service import FakeWeb
+
+    web = FakeWeb({"old.co.tz": "site_no_viewport.html"}, psi="psi_mobile_slow.json")
+
+    def fake_make_client(**kwargs):
+        kwargs.pop("headers", None)
+        return httpx.Client(transport=httpx.MockTransport(web), **kwargs)
+
+    monkeypatch.setattr(cli, "make_client", fake_make_client)
+    monkeypatch.setenv("FRICTION_MIN_INTERVAL", "0")
+
+
+def test_audit_without_pagespeed_key_warns(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    monkeypatch.delenv("PAGESPEED_API_KEY", raising=False)
+    _seed(tmp_path)
+    _fake_web(monkeypatch)
+    result = runner.invoke(cli.app, ["audit"])
+    assert result.exit_code == 0, result.output
+    assert "PAGESPEED_API_KEY" in result.output
+    assert "audited=2 signals=2 new=2 skipped=0" in result.output
+
+    again = runner.invoke(cli.app, ["audit"])
+    assert "Nothing to audit" in again.output
+
+    quiet = runner.invoke(cli.app, ["audit", "--force", "--no-pagespeed"])
+    assert "PAGESPEED_API_KEY" not in quiet.output
+    assert "new=0" in quiet.output
+
+
+def test_audit_with_pagespeed_then_signals_and_leads(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    monkeypatch.setenv("PAGESPEED_API_KEY", "PSIKEY")
+    _seed(tmp_path)
+    _fake_web(monkeypatch)
+    result = runner.invoke(cli.app, ["audit", "-n", "5"])
+    assert result.exit_code == 0, result.output
+    assert "signals=3" in result.output
+    assert "PSIKEY" not in result.output
+
+    out = runner.invoke(cli.app, ["signals"]).output
+    assert out.index("no_website") < out.index("slow_mobile") < out.index("no_mobile_viewport")
+    assert "3 signal(s)" in out
+    assert "PSIKEY" not in out
+
+    out = runner.invoke(cli.app, ["signals", "--code", "slow_mobile"]).output
+    assert "1 signal(s)" in out and "score=27" in out
+
+    out = runner.invoke(cli.app, ["leads"]).output
+    no_site_row = next(line for line in out.splitlines() if "No Site Clinic" in line)
+    old_row = next(line for line in out.splitlines() if "Old Clinic" in line)
+    assert " 1 " in no_site_row and " 2 " in old_row

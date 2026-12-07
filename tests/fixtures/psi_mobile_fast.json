@@ -1,0 +1,25 @@
+{
+  "id": "https://example.co.tz/",
+  "lighthouseResult": {
+    "requestedUrl": "https://example.co.tz/",
+    "finalUrl": "https://example.co.tz/",
+    "categories": {
+      "performance": {
+        "id": "performance",
+        "score": 0.92
+      }
+    },
+    "audits": {
+      "largest-contentful-paint": {
+        "id": "largest-contentful-paint",
+        "numericValue": 1850.0,
+        "displayValue": "1.9 s"
+      },
+      "first-contentful-paint": {
+        "id": "first-contentful-paint",
+        "numericValue": 900.0,
+        "displayValue": "0.9 s"
+      }
+    }
+  }
+}
