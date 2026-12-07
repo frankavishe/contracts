@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{{ company.name }}{% endblock %}
+{% block content %}
+<p><a href="/">← Leads</a></p>
+<h1>{{ company.name }}</h1>
+{% if closed %}<p class="notice">This business is permanently closed. It is not scored or exported.</p>{% endif %}
+
+<section class="card">
+  <h2>Business</h2>
+  <dl class="kv">
+    <dt>Score</dt><dd>{% if lead_score %}{{ lead_score.score }} ({{ lead_score.codes | join(", ") or "no signals" }}){% else %}not scored{% endif %}</dd>
+    <dt>Category</dt><dd>{{ company.category or "—" }}</dd>
+    <dt>Address</dt><dd>{{ company.address or "—" }}</dd>
+    <dt>Phone</dt><dd>{{ company.phone or "—" }}</dd>
+    <dt>Website</dt><dd>{% if company.website and company.website is web_url %}<a href="{{ company.website }}" rel="noreferrer noopener" target="_blank">{{ company.website }}</a>{% else %}{{ company.website or "—" }}{% endif %}</dd>
+    <dt>Map</dt><dd>{% if company.maps_url and company.maps_url is web_url %}<a href="{{ company.maps_url }}" rel="noreferrer noopener" target="_blank">Google Maps</a>{% else %}—{% endif %}</dd>
+    <dt>Rating</dt><dd>{{ company.rating if company.rating is not none else "—" }} ({{ company.review_count }} reviews)</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <h2>Signals</h2>
+  {% if signals %}
+  <table>
+    <thead><tr><th>code</th><th class="num">severity</th><th>evidence</th><th>detected</th></tr></thead>
+    <tbody>
+    {% for s in signals %}
+      <tr>
+        <td>{{ s.code }}</td>
+        <td class="num">{{ s.severity }}</td>
+        <td><dl class="kv">{% for k, v in s.evidence.items() %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl></td>
+        <td class="muted">{{ s.detected_at.strftime("%Y-%m-%d %H:%M") }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No signals stored.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Conversion audit</h2>
+  {% if dom %}
+  <dl class="kv">
+    <dt>Audited</dt><dd>{{ dom.audited_at.strftime("%Y-%m-%d %H:%M") }} — {{ dom.final_url or dom.requested_url }}</dd>
+    <dt>Platform</dt><dd>{{ dom.stack | join(", ") or "unknown" }}</dd>
+    <dt>Booking</dt><dd>{{ dom.booking_provider or "none found" }}</dd>
+    <dt>WhatsApp</dt><dd>{% if dom.has_whatsapp is none %}not checked{% elif dom.has_whatsapp %}yes{% else %}no{% endif %}</dd>
+    {% if dom.error %}<dt>Error</dt><dd>{{ dom.error }}</dd>{% endif %}
+  </dl>
+  {% if dom.screenshot_path %}
+  <p><a href="/screenshots/{{ company.id }}" target="_blank"><img class="shot" src="/screenshots/{{ company.id }}" alt="Home page screenshot of {{ company.name }}"></a></p>
+  {% else %}<p class="muted">No screenshot.</p>{% endif %}
+  {% else %}<p class="muted">No conversion audit yet. No screenshot.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Review</h2>
+  <form method="post" action="/leads/{{ company.id }}/review">
+    <p><label>Status
+      <select name="status">
+        {% for s in STATUSES %}<option value="{{ s }}"{% if s == status %} selected{% endif %}>{{ s }}</option>{% endfor %}
+      </select></label>
+    </p>
+    <p><label>Note<br><textarea name="note" rows="3" maxlength="10000">{{ review.note if review and review.note else "" }}</textarea></label></p>
+    <button type="submit">Save review</button>
+    {% if review %}<span class="muted">Last changed {{ review.updated_at.strftime("%Y-%m-%d %H:%M") }} UTC</span>{% endif %}
+  </form>
+</section>
+
+<section class="card">
+  <h2>Outreach draft</h2>
+  <p class="muted">Nothing is sent from here. Copy the draft into your own email or WhatsApp after reviewing it.</p>
+  <form method="post" action="/leads/{{ company.id }}/draft">
+    <textarea name="draft" rows="12" maxlength="10000">{{ draft }}</textarea>
+    <p><button type="submit">Save draft</button> <span class="muted">Save it empty to restore the generated draft.</span></p>
+  </form>
+  {% if edited %}
+  <h3>Generated draft (from the current signals)</h3>
+  <pre class="draft">{{ generated }}</pre>
+  {% endif %}
+</section>
+{% endblock %}

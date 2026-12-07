@@ -268,6 +268,28 @@ def export(
         console.print("No leads to export. Run the audits first, or lower --min-score.")
 
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+@app.command()
+def dashboard(
+    host: Annotated[str, typer.Option("--host", help="Address to bind.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port", min=1, max=65535)] = 8000,
+) -> None:
+    """Serve the local review dashboard (no login; nothing is sent from it)."""
+    import uvicorn
+
+    from friction.web.app import create_app
+
+    console.print(f"Dashboard on http://{host}:{port} (Ctrl+C to stop). "
+                  "Nothing is sent from here.")
+    if host not in LOCAL_HOSTS:
+        err_console.print(f"[yellow]Warning:[/yellow] {host} is not a local address. The "
+                          "dashboard has no login: anyone who can reach it can see and edit "
+                          "your leads.")
+    uvicorn.run(create_app(_engine()), host=host, port=port)
+
+
 @app.command()
 def runs(limit: Annotated[int, typer.Option("--limit", "-n")] = 20) -> None:
     """Show recent pipeline runs."""

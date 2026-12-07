@@ -1,12 +1,14 @@
 """Score stage: compute and store one LeadScore per open company; rank them."""
 
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass
 
+from sqlalchemy import exists, func
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, col, select
 
-from friction.models import Company, LeadScore, Run, Signal, utcnow
+from friction.models import Company, LeadReview, LeadScore, Run, Signal, utcnow
 from friction.scoring.score import score_signals
 
 CLOSED = "CLOSED_PERMANENTLY"
@@ -78,21 +80,40 @@ class RankedLead:
     signals: list[Signal]  # contributing signals, in `lead_score.codes` order
 
 
-def _ranked_query(min_score: int):
-    return (select(LeadScore, Company).join(Company)
-            .where(LeadScore.score >= min_score, _open_company())
-            .order_by(col(LeadScore.score).desc(), col(Company.review_count).desc(),
-                      col(Company.id)))
+def _ranked_query(min_score: int, *, code: str | None = None,
+                  statuses: Collection[str] | None = None,
+                  exclude_statuses: Collection[str] | None = None):
+    """Ranking (research R7 of 004) with the optional filters of 005 research R3."""
+    stmt = (select(LeadScore, Company).join(Company)
+            .where(LeadScore.score >= min_score, _open_company()))
+    if statuses is not None or exclude_statuses is not None:
+        status = func.coalesce(LeadReview.status, "new")
+        stmt = stmt.outerjoin(LeadReview, col(LeadReview.company_id) == col(Company.id))
+        if statuses is not None:
+            stmt = stmt.where(status.in_(list(statuses)))
+        if exclude_statuses is not None:
+            stmt = stmt.where(status.not_in(list(exclude_statuses)))
+    if code is not None:
+        stmt = stmt.where(exists().where(col(Signal.company_id) == col(Company.id),
+                                         col(Signal.code) == code))
+    return stmt.order_by(col(LeadScore.score).desc(), col(Company.review_count).desc(),
+                         col(Company.id))
 
 
-def count_leads(session: Session, *, min_score: int = 1) -> int:
-    return len(session.exec(_ranked_query(min_score)).all())
+def count_leads(session: Session, *, min_score: int = 1, **filters) -> int:
+    return len(session.exec(_ranked_query(min_score, **filters)).all())
 
 
-def ranked_leads(session: Session, *, min_score: int = 1,
-                 limit: int | None = None) -> list[RankedLead]:
-    """Scored open companies, best first (research R7), with their contributing signals."""
-    stmt = _ranked_query(min_score)
+def ranked_leads(session: Session, *, min_score: int = 1, limit: int | None = None,
+                 code: str | None = None, statuses: Collection[str] | None = None,
+                 exclude_statuses: Collection[str] | None = None) -> list[RankedLead]:
+    """Scored open companies, best first (research R7), with their contributing signals.
+
+    `code` keeps companies with a stored signal of that code; `statuses`/`exclude_statuses`
+    filter on the review status, where a company without a review counts as "new".
+    """
+    stmt = _ranked_query(min_score, code=code, statuses=statuses,
+                         exclude_statuses=exclude_statuses)
     if limit is not None:
         stmt = stmt.limit(limit)
     rows = session.exec(stmt).all()
@@ -101,6 +122,6 @@ def ranked_leads(session: Session, *, min_score: int = 1,
     if ids:
         for sig in session.exec(select(Signal).where(col(Signal.company_id).in_(ids))).all():
             sigs[(sig.company_id, sig.code)] = sig
-    return [RankedLead(i, c, ls, [sigs[(c.id, code)] for code in ls.codes
-                                   if (c.id, code) in sigs])
+    return [RankedLead(i, c, ls, [sigs[(c.id, k)] for k in ls.codes
+                                   if (c.id, k) in sigs])
             for i, (ls, c) in enumerate(rows, start=1)]
