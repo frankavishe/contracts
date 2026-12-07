@@ -92,3 +92,16 @@ class LeadScore(SQLModel, table=True):
     score: int = Field(default=0, ge=0)
     codes: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     scored_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class LeadReview(SQLModel, table=True):
+    """The user's decision about one company (phase 5). Never touched by scoring."""
+
+    __tablename__ = "lead_review"
+
+    id: int | None = Field(default=None, primary_key=True)
+    company_id: int = Field(foreign_key="company.id", index=True, unique=True)
+    status: str = Field(default="new")  # new | to_contact | contacted | rejected
+    note: str | None = None
+    draft: str | None = None  # user-edited draft; None = use the generated one
+    updated_at: datetime = Field(default_factory=utcnow)

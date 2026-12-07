@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Leads</h1>
+<form class="filters" method="get" action="/">
+  <label>Min score <input type="number" name="min_score" min="1" value="{{ filters.min_score }}"></label>
+  <label>Signal
+    <select name="code">
+      <option value="">any</option>
+      {% for c in codes %}<option value="{{ c }}"{% if c == filters.code %} selected{% endif %}>{{ c }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Status
+    <select name="status">
+      <option value="">any</option>
+      {% for s in STATUSES %}<option value="{{ s }}"{% if s == filters.status %} selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Show <input type="number" name="limit" min="1" value="{{ filters.limit }}"></label>
+  <button type="submit">Filter</button>
+  <a href="/">Reset</a>
+</form>
+{% if leads %}
+<table>
+  <thead><tr><th class="num">#</th><th class="num">id</th><th>name</th><th>category</th><th class="num">score</th><th>codes</th><th>status</th><th class="num">reviews</th></tr></thead>
+  <tbody>
+  {% for lead in leads %}
+    {% set st = statuses.get(lead.company.id, "new") %}
+    <tr>
+      <td class="num">{{ lead.rank }}</td>
+      <td class="num">{{ lead.company.id }}</td>
+      <td><a href="/leads/{{ lead.company.id }}">{{ lead.company.name }}</a></td>
+      <td>{{ lead.company.category or "—" }}</td>
+      <td class="num">{{ lead.lead_score.score }}</td>
+      <td>{{ lead.lead_score.codes | join(", ") }}</td>
+      <td><span class="status status-{{ st }}">{{ st }}</span></td>
+      <td class="num">{{ lead.company.review_count }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted">{{ leads | length }} lead(s)</p>
+{% else %}
+<p class="notice">No scored leads. Run the audits (<code>friction audit</code>, <code>friction dom-audit</code>), then press Re-score.</p>
+{% endif %}
+{% endblock %}

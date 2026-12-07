@@ -111,3 +111,31 @@ def test_unwritable_path_fails_the_run(engine, tmp_path):
     with Session(engine) as s:
         run = s.exec(select(Run).where(Run.stage == "export")).one()
     assert run.status == "failed" and run.error
+
+
+# --- phase 5: review status, note, edited drafts --------------------------------------------------
+
+def test_export_uses_reviews_and_leaves_out_rejected(engine, tmp_path):
+    from friction.review.service import save_draft, set_review
+
+    a = seed(engine, "A", [("no_website", 9)])
+    b = seed(engine, "B", [("slow_mobile", 7)])
+    c = seed(engine, "C", [("no_whatsapp", 5)])
+    seed(engine, "D", [("no_https_redirect", 4)])
+    with Session(engine) as s:
+        set_review(s, a, "rejected", "chain, not a fit")
+        set_review(s, b, "to_contact", "call, Monday")
+        save_draft(s, b, "Hi B,\nmy own words")
+        save_draft(s, c, "")  # reset: a review row without an edited draft
+    out = tmp_path / "r.csv"
+    run = run_export(engine, out, limit=2)
+    _, rows = read(out)
+    assert rows[0][-2:] == ["status", "note"]
+    body = [dict(zip(COLUMNS, r)) for r in rows[1:]]
+    assert [(r["rank"], r["name"]) for r in body] == [("1", "B"), ("2", "C")]
+    assert (body[0]["draft"], body[0]["status"], body[0]["note"]) == \
+        ("Hi B,\nmy own words", "to_contact", "call, Monday")
+    assert body[1]["draft"].startswith("Hello C team,")
+    assert (body[1]["status"], body[1]["note"]) == ("new", "")
+    # D is beyond the limit; the rejected A is neither written nor counted as skipped
+    assert (run.found, run.skipped) == (2, 1)

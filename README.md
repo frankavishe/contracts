@@ -57,14 +57,31 @@ uv run friction export -o leads.csv --min-score 10
 Score = sum of signal severities, where `no_contact_or_booking` and `no_online_booking` count once
 (at the higher severity). Ties go to the business with more reviews. The CSV (UTF-8 with BOM, opens
 in Excel) has: rank, company_id, name, category, address, phone, website, maps_url, rating,
-review_count, score, codes, problems, draft. Each draft line cites one stored signal and its
+review_count, score, codes, problems, draft, status, note (phase 5). Each draft line cites one stored signal and its
 evidence. Nothing is sent: review and personalise drafts yourself. Cells starting with `=`, `+`,
 `-` or `@` get a `'` prefix so spreadsheets do not run them as formulas.
 Settings: `FRICTION_EXPORT_DIR` (`exports`).
+
+## Usage (Phase 5 — review dashboard)
+```powershell
+uv run friction dashboard                  # http://127.0.0.1:8000 (Ctrl+C to stop)
+uv run friction dashboard --port 8080
+```
+A local web page for working through the ranked leads. The list uses the same ranking as `scores`
+and filters by minimum score, signal code and review status. Each lead's page shows its public
+details, every signal with its stored evidence, the conversion-audit platform, booking provider,
+WhatsApp check and screenshot, and the outreach draft. Set a status per lead (`new`, `to_contact`,
+`contacted`, `rejected`) with a note, and edit the draft (save it empty to restore the generated
+one). Re-scoring keeps your decisions. "Download CSV" (and `friction export`) adds `status` and
+`note` columns, uses your edited drafts and leaves out rejected leads.
+The dashboard has no login and binds to `127.0.0.1` by default; it warns if you bind elsewhere.
+Forms posted from other sites are refused, and screenshots are served only from
+`FRICTION_SCREENSHOT_DIR`. It makes no outbound requests and sends nothing: copy drafts into your
+own email or WhatsApp after reviewing them.
 
 ## Phases
 1. `001-discovery`: Google Places discovery into SQLite ✅
 2. `002-audit`: website, SSL, mobile speed and contact checks ✅
 3. `003-conversion-dom`: JS booking widgets, WhatsApp and stack detection with Playwright ✅
 4. `004-scoring-export`: ranked CSV with outreach drafts ✅
-5. `005-dashboard`: review UI
+5. `005-dashboard`: local review UI with status, notes and draft editing ✅

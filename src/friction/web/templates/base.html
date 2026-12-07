@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Leads{% endblock %} · friction</title>
+<style>
+  :root { --ink: #1d2433; --muted: #5f6b7a; --line: #dfe3e8; --accent: #2457c5; --bg: #f7f8fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; gap: 1rem; align-items: center; padding: .75rem 1.5rem; background: #fff; border-bottom: 1px solid var(--line); }
+  header .brand { font-weight: 700; margin-right: auto; }
+  main { max-width: 1200px; margin: 0 auto; padding: 1.5rem; }
+  a { color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; background: #fff; }
+  th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  form.inline { display: inline; }
+  button, .button { font: inherit; padding: .35rem .8rem; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; text-decoration: none; }
+  button.secondary, .button.secondary { background: #fff; color: var(--accent); }
+  input, select, textarea { font: inherit; padding: .3rem .4rem; border: 1px solid var(--line); border-radius: 6px; }
+  textarea { width: 100%; }
+  .filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-bottom: 1rem; }
+  .filters label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
+  .status { display: inline-block; padding: 0 .5rem; border-radius: 999px; font-size: 13px; background: #eef1f5; }
+  .status-to_contact { background: #e3ecff; } .status-contacted { background: #e2f5e9; } .status-rejected { background: #fde7e7; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1.25rem; }
+  .card h2 { margin-top: 0; font-size: 17px; }
+  .muted { color: var(--muted); }
+  .notice { padding: .6rem 1rem; border-radius: 6px; background: #fff6e0; border: 1px solid #f1d58a; }
+  dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: 0; }
+  dl.kv dt { color: var(--muted); }
+  dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+  img.shot { max-width: 320px; border: 1px solid var(--line); border-radius: 6px; }
+  pre.draft { white-space: pre-wrap; background: var(--bg); padding: .75rem; border-radius: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">friction</span>
+  <a href="/">Leads</a>
+  <form class="inline" method="post" action="/score"><button class="secondary" type="submit">Re-score</button></form>
+  <a class="button" href="{{ export_url or '/export.csv' }}">Download CSV</a>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

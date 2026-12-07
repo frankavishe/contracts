@@ -247,3 +247,31 @@ def test_export_nothing_and_unwritable(monkeypatch, tmp_path):
     result = runner.invoke(cli.app, ["export", "-o", str(tmp_path / "adir")])
     assert result.exit_code == 1
     assert "Could not write" in result.output
+
+
+def test_dashboard_runs_uvicorn_on_localhost(monkeypatch, tmp_path):
+    import uvicorn
+    from fastapi import FastAPI
+
+    _env(monkeypatch, tmp_path)
+    calls = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append((app, kw)))
+    result = runner.invoke(cli.app, ["dashboard"])
+    assert result.exit_code == 0, result.output
+    assert "Dashboard on http://127.0.0.1:8000" in result.output
+    assert "Nothing is sent" in result.output and "Warning" not in result.output
+    [(served, kw)] = calls
+    assert isinstance(served, FastAPI) and kw == {"host": "127.0.0.1", "port": 8000}
+
+
+def test_dashboard_warns_on_public_host(monkeypatch, tmp_path):
+    import uvicorn
+
+    _env(monkeypatch, tmp_path)
+    calls = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append(kw))
+    result = runner.invoke(cli.app, ["dashboard", "--host", "0.0.0.0", "--port", "9000"])
+    assert result.exit_code == 0
+    assert "no login" in result.output
+    assert calls == [{"host": "0.0.0.0", "port": 9000}]
+    assert runner.invoke(cli.app, ["dashboard", "--port", "0"]).exit_code == 2
