@@ -1,0 +1,1 @@
+"""Friction-spotting lead scraper."""

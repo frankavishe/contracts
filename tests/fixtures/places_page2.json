@@ -1,0 +1,8 @@
+{
+  "places": [
+    {"id": "P3", "displayName": {"text": "Old Town Clinic"}, "businessStatus": "CLOSED_PERMANENTLY",
+     "userRatingCount": 5},
+    {"id": "P4", "displayName": {"text": "Mikocheni Health Centre"}, "websiteUri": "https://mikocheni.example",
+     "rating": 3.9, "userRatingCount": 1500, "businessStatus": "OPERATIONAL"}
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "places": [
+    {"id": "P1", "displayName": {"text": "Sunrise Medical Clinic"}, "formattedAddress": "Kinondoni, Dar es Salaam, Tanzania",
+     "primaryType": "medical_clinic", "primaryTypeDisplayName": {"text": "Medical clinic"},
+     "internationalPhoneNumber": "+255 22 111 1111", "websiteUri": "http://sunrise-clinic.example",
+     "rating": 4.6, "userRatingCount": 312, "googleMapsUri": "https://maps.google.com/?cid=1",
+     "businessStatus": "OPERATIONAL", "location": {"latitude": -6.77, "longitude": 39.24}},
+    {"id": "P2", "displayName": {"text": "Bahari Dental"}, "formattedAddress": "Masaki, Dar es Salaam",
+     "primaryType": "dentist", "nationalPhoneNumber": "0754 222 222",
+     "rating": 4.2, "userRatingCount": 88, "businessStatus": "OPERATIONAL"},
+    {"displayName": {"text": "Broken Entry Without Id"}}
+  ],
+  "nextPageToken": "TOKEN2"
+}
