@@ -268,6 +268,57 @@ def export(
         console.print("No leads to export. Run the audits first, or lower --min-score.")
 
 
+def _make_sender(settings):
+    """The real mail sender. Tests monkeypatch this (no SMTP in tests)."""
+    from friction.outreach.sender import SmtpSender
+
+    return SmtpSender(settings)
+
+
+@app.command()
+def send(
+    company: Annotated[int, typer.Option("--company", help="The lead's company ID.")],
+    to: Annotated[str, typer.Option("--to", help="Recipient email address.")],
+    subject: Annotated[str | None, typer.Option("--subject", help="Default: from the name.")]
+    = None,
+    again: Annotated[bool, typer.Option("--again", help="Allow a second email to this lead.")]
+    = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Send without asking.")] = False,
+) -> None:
+    """Email ONE lead (status to_contact) after showing the exact message and confirming."""
+    from friction.outreach.service import SendRefused, prepare, send_outreach
+
+    settings = get_settings()
+    engine = _engine()
+    try:
+        with Session(engine) as session:
+            preview = prepare(session, settings, company, to, subject)
+    except SendRefused as exc:
+        err_console.print(f"[red]Not sent:[/red] {exc.reason}")
+        raise typer.Exit(2)
+    console.print(f"From:    {preview.sender}", markup=False, highlight=False)
+    console.print(f"To:      {preview.to}", markup=False, highlight=False)
+    console.print(f"Subject: {preview.subject}", markup=False, highlight=False)
+    console.print("", preview.body, sep="\n", markup=False, highlight=False)
+    if preview.already_sent_at is not None:
+        err_console.print(f"[yellow]Already emailed on {preview.already_sent_at:%Y-%m-%d %H:%M}"
+                          " UTC.[/yellow]" + ("" if again else " Use --again to send another."))
+    if not yes and not typer.confirm("Send this email?", default=False):
+        console.print("Not sent.")
+        return
+    try:
+        message = send_outreach(engine, _make_sender(settings), settings, company, preview.to,
+                                preview.subject, expected_digest=preview.digest, again=again)
+    except SendRefused as exc:
+        err_console.print(f"[red]Not sent:[/red] {exc.reason}")
+        raise typer.Exit(2)
+    if message.status != "sent":
+        err_console.print(f"[red]Sending failed:[/red] {message.error}", markup=False)
+        raise typer.Exit(1)
+    console.print(f"Sent to {message.recipient} (run #{message.run_id}). "
+                  "Status is now contacted.")
+
+
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
@@ -276,13 +327,13 @@ def dashboard(
     host: Annotated[str, typer.Option("--host", help="Address to bind.")] = "127.0.0.1",
     port: Annotated[int, typer.Option("--port", min=1, max=65535)] = 8000,
 ) -> None:
-    """Serve the local review dashboard (no login; nothing is sent from it)."""
+    """Serve the local review dashboard (no login; emails only on your confirmation)."""
     import uvicorn
 
     from friction.web.app import create_app
 
     console.print(f"Dashboard on http://{host}:{port} (Ctrl+C to stop). "
-                  "Nothing is sent from here.")
+                  "Emails are sent only when you confirm them.")
     if host not in LOCAL_HOSTS:
         err_console.print(f"[yellow]Warning:[/yellow] {host} is not a local address. The "
                           "dashboard has no login: anyone who can reach it can see and edit "

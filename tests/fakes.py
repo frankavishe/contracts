@@ -1,9 +1,34 @@
-"""Test doubles for the DOM stage: no browser is ever launched (Constitution V)."""
+"""Test doubles: no browser is launched and no mail is sent (Constitution V)."""
 
+from email.message import EmailMessage
 from html.parser import HTMLParser
 from pathlib import Path
 
+from friction.config import Settings
 from friction.dom.render import RenderedPage
+
+
+class FakeSender:
+    """Records messages instead of sending; raises `fail` when it is set."""
+
+    def __init__(self, fail: Exception | None = None):
+        self.fail = fail
+        self.sent: list[EmailMessage] = []
+
+    def send(self, msg: EmailMessage) -> None:
+        if self.fail is not None:
+            raise self.fail
+        self.sent.append(msg)
+
+
+def smtp_settings(tmp_path=None, **overrides) -> Settings:
+    """Complete SMTP settings for a (never contacted) local test server."""
+    values = {"SMTP_HOST": "localhost", "SMTP_PORT": 1025, "SMTP_SECURITY": "none",
+              "SMTP_FROM": "me@example.com", "SMTP_FROM_NAME": "Me"}
+    if tmp_path is not None:
+        values["FRICTION_SCREENSHOT_DIR"] = str(tmp_path / "screenshots")
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
 
 
 class _Extract(HTMLParser):

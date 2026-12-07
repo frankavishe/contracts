@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Confirm email to {{ p.company.name }}{% endblock %}
+{% block content %}
+<p><a href="/leads/{{ p.company.id }}">← {{ p.company.name }}</a></p>
+<h1>Confirm email</h1>
+<p class="notice">Nothing has been sent yet. Check the message, then press "Confirm and send".</p>
+{% if p.already_sent_at %}
+<p class="error">This lead was already emailed on {{ p.already_sent_at.strftime("%Y-%m-%d %H:%M") }} UTC.</p>
+{% endif %}
+<section class="card">
+  <dl class="kv">
+    <dt>From</dt><dd>{{ p.sender }}</dd>
+    <dt>To</dt><dd>{{ p.to }}</dd>
+    <dt>Subject</dt><dd>{{ p.subject }}</dd>
+  </dl>
+  <pre class="draft">{{ p.body }}</pre>
+</section>
+<form method="post" action="/leads/{{ p.company.id }}/send">
+  <input type="hidden" name="to" value="{{ p.to }}">
+  <input type="hidden" name="subject" value="{{ p.subject }}">
+  <input type="hidden" name="digest" value="{{ p.digest }}">
+  {% if p.already_sent_at %}
+  <p><label><input type="checkbox" name="again" value="1" required> Send again</label></p>
+  {% endif %}
+  <p><button type="submit">Confirm and send</button> <a class="button secondary" href="/leads/{{ p.company.id }}">Cancel</a></p>
+</form>
+{% endblock %}

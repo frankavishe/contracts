@@ -58,7 +58,7 @@ Score = sum of signal severities, where `no_contact_or_booking` and `no_online_b
 (at the higher severity). Ties go to the business with more reviews. The CSV (UTF-8 with BOM, opens
 in Excel) has: rank, company_id, name, category, address, phone, website, maps_url, rating,
 review_count, score, codes, problems, draft, status, note (phase 5). Each draft line cites one stored signal and its
-evidence. Nothing is sent: review and personalise drafts yourself. Cells starting with `=`, `+`,
+evidence. The export sends nothing: review and personalise drafts yourself. Cells starting with `=`, `+`,
 `-` or `@` get a `'` prefix so spreadsheets do not run them as formulas.
 Settings: `FRICTION_EXPORT_DIR` (`exports`).
 
@@ -76,8 +76,36 @@ one). Re-scoring keeps your decisions. "Download CSV" (and `friction export`) ad
 `note` columns, uses your edited drafts and leaves out rejected leads.
 The dashboard has no login and binds to `127.0.0.1` by default; it warns if you bind elsewhere.
 Forms posted from other sites are refused, and screenshots are served only from
-`FRICTION_SCREENSHOT_DIR`. It makes no outbound requests and sends nothing: copy drafts into your
-own email or WhatsApp after reviewing them.
+`FRICTION_SCREENSHOT_DIR`. Apart from the confirmed emails of Phase 6, it makes no outbound
+requests.
+
+## Usage (Phase 6 — manual outreach sending)
+```powershell
+uv run friction send --company 12 --to owner@example.co.tz            # shows the message, asks y/N
+uv run friction send --company 12 --to owner@example.co.tz --subject "Your booking page" --yes
+```
+In the dashboard, open a lead whose status is `to_contact`, enter the recipient and the subject,
+and press "Send…". A confirmation page shows the exact message: your draft, your signature and
+an opt-out line. Nothing is sent until you press "Confirm and send". On success the lead becomes
+`contacted`. Mark it `replied` when the business answers. Every attempt, sent or failed, is kept
+in the lead's message history and recorded as a `send` run (`friction runs`).
+
+Safety rails (constitution v1.1.0, Principle IV):
+- Emails go one lead at a time, only after you confirm. There is no bulk sending, scheduling or
+  automation.
+- A second email to the same lead needs "Send again" (`--again` in the CLI).
+- At most `FRICTION_SEND_DAILY_CAP` successful sends per UTC day (default 20, 0 = no cap).
+- A failed send keeps the status, and its error is shown. The password is never shown or logged.
+
+Settings, in `.env` (see `.env.example`): `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURITY`
+(`starttls` | `ssl` | `none`), `SMTP_USER`, `SMTP_PASSWORD` (use an app password), `SMTP_FROM`,
+`SMTP_FROM_NAME`, `SMTP_POSTAL_ADDRESS` (optional, added to the signature). Without them, sending
+is disabled and the page names the missing settings. To try it locally, run
+`uv run --with aiosmtpd python -m aiosmtpd -n -l localhost:1025` with `SMTP_SECURITY=none` and
+`SMTP_PORT=1025`.
+
+You are responsible for following the anti-spam and privacy rules that apply to you. Honour every
+opt-out by marking the lead `rejected`.
 
 ## Phases
 1. `001-discovery`: Google Places discovery into SQLite ✅
@@ -85,3 +113,4 @@ own email or WhatsApp after reviewing them.
 3. `003-conversion-dom`: JS booking widgets, WhatsApp and stack detection with Playwright ✅
 4. `004-scoring-export`: ranked CSV with outreach drafts ✅
 5. `005-dashboard`: local review UI with status, notes and draft editing ✅
+6. `006-outreach`: one confirmed email per lead, with history, replies and a daily cap ✅

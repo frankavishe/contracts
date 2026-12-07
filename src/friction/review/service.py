@@ -4,10 +4,10 @@ from collections.abc import Iterable
 
 from sqlmodel import Session, col, select
 
-from friction.models import Company, LeadReview, Signal, utcnow
+from friction.models import Company, LeadReview, LeadScore, Signal, utcnow
 from friction.scoring.drafts import outreach_draft
 
-STATUSES = ("new", "to_contact", "contacted", "rejected")
+STATUSES = ("new", "to_contact", "contacted", "replied", "rejected")
 MAX_TEXT = 10_000
 
 
@@ -60,6 +60,18 @@ def save_draft(session: Session, company_id: int, text: str | None) -> LeadRevie
     return review
 
 
+def set_status(session: Session, company_id: int, status: str) -> LeadReview:
+    """Change only the status; the note and the draft are kept."""
+    if status not in STATUSES:
+        raise ValueError(f"unknown status {status!r}")
+    review = _upsert(session, company_id)
+    review.status, review.updated_at = status, utcnow()
+    session.add(review)
+    session.commit()
+    session.refresh(review)
+    return review
+
+
 def status_of(review: LeadReview | None) -> str:
     return review.status if review is not None else "new"
 
@@ -69,3 +81,20 @@ def effective_draft(company: Company, signals: Iterable[Signal],
     if review is not None and review.draft:
         return review.draft
     return outreach_draft(company, signals)
+
+
+def scored_signals(session: Session, company_id: int) -> list[Signal]:
+    """The lead's signals in its `LeadScore.codes` order (the draft order); none if unscored."""
+    lead_score = session.exec(select(LeadScore)
+                              .where(LeadScore.company_id == company_id)).first()
+    if lead_score is None:
+        return []
+    by_code = {s.code: s for s in session.exec(select(Signal)
+                                               .where(Signal.company_id == company_id)).all()}
+    return [by_code[k] for k in lead_score.codes if k in by_code]
+
+
+def lead_draft(session: Session, company: Company) -> str:
+    """The draft shown on the lead page and used for sending (research R9)."""
+    return effective_draft(company, scored_signals(session, company.id),
+                           get_review(session, company.id))

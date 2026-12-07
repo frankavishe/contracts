@@ -24,11 +24,15 @@
   .filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-bottom: 1rem; }
   .filters label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
   .status { display: inline-block; padding: 0 .5rem; border-radius: 999px; font-size: 13px; background: #eef1f5; }
-  .status-to_contact { background: #e3ecff; } .status-contacted { background: #e2f5e9; } .status-rejected { background: #fde7e7; }
+  .status-to_contact { background: #e3ecff; } .status-contacted { background: #e2f5e9; } .status-replied { background: #d3f0f0; } .status-rejected { background: #fde7e7; }
   .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1.25rem; }
   .card h2 { margin-top: 0; font-size: 17px; }
   .muted { color: var(--muted); }
   .notice { padding: .6rem 1rem; border-radius: 6px; background: #fff6e0; border: 1px solid #f1d58a; }
+  .success { padding: .6rem 1rem; border-radius: 6px; background: #e2f5e9; border: 1px solid #9fd4b2; }
+  .error { padding: .6rem 1rem; border-radius: 6px; background: #fde7e7; border: 1px solid #f0a8a8; }
+  fieldset { border: 0; padding: 0; margin: 0; }
+  fieldset[disabled] { opacity: .55; }
   dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: 0; }
   dl.kv dt { color: var(--muted); }
   dl.kv dd { margin: 0; overflow-wrap: anywhere; }

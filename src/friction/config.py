@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,6 +16,18 @@ class Settings(BaseSettings):
     dom_stale_days: int = Field(default=7, alias="FRICTION_DOM_STALE_DAYS")
     screenshot_dir: str = Field(default="screenshots", alias="FRICTION_SCREENSHOT_DIR")
     export_dir: str = Field(default="exports", alias="FRICTION_EXPORT_DIR")
+
+    # Phase 6: manual outreach sending (constitution v1.1.0, Principle IV)
+    smtp_host: str | None = Field(default=None, alias="SMTP_HOST")
+    smtp_port: int = Field(default=587, ge=1, le=65535, alias="SMTP_PORT")
+    smtp_security: Literal["starttls", "ssl", "none"] = Field(default="starttls",
+                                                             alias="SMTP_SECURITY")
+    smtp_user: str | None = Field(default=None, alias="SMTP_USER")
+    smtp_password: SecretStr | None = Field(default=None, alias="SMTP_PASSWORD")
+    smtp_from: str | None = Field(default=None, alias="SMTP_FROM")
+    smtp_from_name: str | None = Field(default=None, alias="SMTP_FROM_NAME")
+    smtp_postal_address: str | None = Field(default=None, alias="SMTP_POSTAL_ADDRESS")
+    send_daily_cap: int = Field(default=20, ge=0, alias="FRICTION_SEND_DAILY_CAP")  # 0 = no cap
 
 
 def get_settings() -> Settings:
