@@ -63,3 +63,21 @@ class Signal(SQLModel, table=True):
     severity: int = Field(ge=1, le=10)
     evidence: dict = Field(sa_column=Column(JSON, nullable=False))
     detected_at: datetime = Field(default_factory=utcnow)
+
+
+class DomAudit(SQLModel, table=True):
+    __tablename__ = "dom_audit"
+
+    id: int | None = Field(default=None, primary_key=True)
+    company_id: int = Field(foreign_key="company.id", index=True)
+    run_id: int | None = Field(default=None, foreign_key="run.id")
+    basic_audit_id: int = Field(foreign_key="audit.id")
+    audited_at: datetime = Field(default_factory=utcnow, index=True)
+    requested_url: str
+    final_url: str | None = None
+    http_status: int | None = None
+    stack: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    booking_provider: str | None = None  # provider name, "generic", or None = none found
+    has_whatsapp: bool | None = None  # None when the page was not checked
+    screenshot_path: str | None = None
+    error: str | None = None

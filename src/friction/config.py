@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     min_interval: float = Field(default=1.0, alias="FRICTION_MIN_INTERVAL")
     pagespeed_api_key: SecretStr | None = Field(default=None, alias="PAGESPEED_API_KEY")
     audit_stale_days: int = Field(default=7, alias="FRICTION_AUDIT_STALE_DAYS")
+    dom_timeout: float = Field(default=20.0, alias="FRICTION_DOM_TIMEOUT")
+    dom_stale_days: int = Field(default=7, alias="FRICTION_DOM_STALE_DAYS")
+    screenshot_dir: str = Field(default="screenshots", alias="FRICTION_SCREENSHOT_DIR")
 
 
 def get_settings() -> Settings:
