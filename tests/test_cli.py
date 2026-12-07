@@ -186,3 +186,64 @@ def test_dom_audit_browser_missing_exits_1_without_run(monkeypatch, tmp_path):
     assert "playwright install chromium" in result.output
     with Session(make_engine(str(tmp_path / "cli.db"))) as s:
         assert s.exec(select(Run).where(Run.stage == "dom-audit")).all() == []
+
+
+# --- Phase 4: score, scores, export ------------------------------------------------------------
+
+def _seed_leads(tmp_path):
+    from friction.db import init_db, make_engine
+
+    from .test_scoring import seed
+
+    engine = make_engine(str(tmp_path / "cli.db"))
+    init_db(engine)
+    seed(engine, "Slow Clinic", [("slow_mobile", 8), ("no_whatsapp", 5)])
+    seed(engine, "Bare Clinic", [("no_website", 9)])
+    seed(engine, "Fine Clinic")
+    return engine
+
+
+def test_scores_before_scoring(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    result = runner.invoke(cli.app, ["scores"])
+    assert result.exit_code == 0, result.output
+    assert "No scored leads. Run the audits, then 'friction score'." in result.output
+
+
+def test_score_then_scores(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    _seed_leads(tmp_path)
+    result = runner.invoke(cli.app, ["score"])
+    assert result.exit_code == 0, result.output
+    assert "scored=3 leads=2 changed=3" in result.output
+    result = runner.invoke(cli.app, ["scores", "--min-score", "1"])
+    assert result.exit_code == 0, result.output
+    assert result.output.index("Slow Clinic") < result.output.index("Bare Clinic")
+    assert "slow_mobile, no_whatsapp" in result.output
+    assert "Fine Clinic" not in result.output
+    assert "2 lead(s)" in result.output
+
+
+def test_export_default_path_and_message(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    _seed_leads(tmp_path)
+    monkeypatch.setenv("FRICTION_EXPORT_DIR", str(tmp_path / "ex"))
+    result = runner.invoke(cli.app, ["export", "-n", "1"])
+    assert result.exit_code == 0, result.output
+    assert "Exported 1 lead(s) to" in result.output
+    files = list((tmp_path / "ex").glob("leads-*.csv"))
+    assert len(files) == 1
+    assert "Slow Clinic" in files[0].read_text(encoding="utf-8-sig")
+
+
+def test_export_nothing_and_unwritable(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    out = tmp_path / "empty.csv"
+    result = runner.invoke(cli.app, ["export", "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    assert "Exported 0 lead(s)" in result.output
+    assert "No leads to export" in result.output
+    (tmp_path / "adir").mkdir()
+    result = runner.invoke(cli.app, ["export", "-o", str(tmp_path / "adir")])
+    assert result.exit_code == 1
+    assert "Could not write" in result.output

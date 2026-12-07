@@ -47,9 +47,24 @@ own signal codes, so `audit` and `dom-audit` can be re-run in any order.
 Settings: `FRICTION_DOM_TIMEOUT` (20), `FRICTION_DOM_STALE_DAYS` (7),
 `FRICTION_SCREENSHOT_DIR` (`screenshots`).
 
+## Usage (Phase 4 — scoring and export)
+```powershell
+uv run friction score                      # score every open lead from its signals
+uv run friction scores -n 20               # ranking, highest score first
+uv run friction export -n 50               # exports\leads-<date>.csv, re-scores first
+uv run friction export -o leads.csv --min-score 10
+```
+Score = sum of signal severities, where `no_contact_or_booking` and `no_online_booking` count once
+(at the higher severity). Ties go to the business with more reviews. The CSV (UTF-8 with BOM, opens
+in Excel) has: rank, company_id, name, category, address, phone, website, maps_url, rating,
+review_count, score, codes, problems, draft. Each draft line cites one stored signal and its
+evidence. Nothing is sent: review and personalise drafts yourself. Cells starting with `=`, `+`,
+`-` or `@` get a `'` prefix so spreadsheets do not run them as formulas.
+Settings: `FRICTION_EXPORT_DIR` (`exports`).
+
 ## Phases
 1. `001-discovery`: Google Places discovery into SQLite ✅
 2. `002-audit`: website, SSL, mobile speed and contact checks ✅
 3. `003-conversion-dom`: JS booking widgets, WhatsApp and stack detection with Playwright ✅
-4. `004-scoring-export`: ranked CSV with outreach drafts
+4. `004-scoring-export`: ranked CSV with outreach drafts ✅
 5. `005-dashboard`: review UI
