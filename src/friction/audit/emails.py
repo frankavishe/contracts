@@ -96,25 +96,26 @@ def extract_emails(html: str, page_url: str) -> list[EmailHit]:
     return hits
 
 
-def _host(url: str) -> str:
+def site_host(url: str) -> str:
     return (urlsplit(url).hostname or "").lower().removeprefix("www.")
 
 
 def _same_page(a: str, b: str) -> bool:
     pa, pb = urlsplit(a), urlsplit(b)
-    return (_host(a) == _host(b) and (pa.path.rstrip("/") or "/") == (pb.path.rstrip("/") or "/")
+    return (site_host(a) == site_host(b)
+            and (pa.path.rstrip("/") or "/") == (pb.path.rstrip("/") or "/")
             and pa.query == pb.query)
 
 
 def find_contact_link(html: str, page_url: str) -> str | None:
     """The first same-site link whose address or text mentions contact (FR-002)."""
-    home_host = _host(page_url)
+    home_host = site_host(page_url)
     for href, text in parse_page(html).links:
         if not href or href.lower().startswith(("mailto:", "tel:", "javascript:", "#")):
             continue
         url = urljoin(page_url, href).split("#", 1)[0]
         parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or _host(url) != home_host:
+        if parts.scheme not in ("http", "https") or site_host(url) != home_host:
             continue
         if _same_page(url, page_url):
             continue
@@ -123,9 +124,9 @@ def find_contact_link(html: str, page_url: str) -> str | None:
     return None
 
 
-def _own_domain(address: str, site_host: str) -> bool:
+def _own_domain(address: str, home_host: str) -> bool:
     domain = address.split("@")[1]
-    return bool(site_host) and (domain == site_host or domain.endswith("." + site_host))
+    return bool(home_host) and (domain == home_host or domain.endswith("." + home_host))
 
 
 def rank_emails(hits: list[EmailHit], home_url: str) -> list[EmailHit]:
@@ -133,11 +134,11 @@ def rank_emails(hits: list[EmailHit], home_url: str) -> list[EmailHit]:
 
     "Own domain" is the domain of the final home page address, after redirects.
     """
-    site_host = _host(home_url)
+    home_host = site_host(home_url)
 
     def key(item: tuple[int, EmailHit]):
         index, hit = item
-        return (not _own_domain(hit.address, site_host), hit.method != "mailto",
+        return (not _own_domain(hit.address, home_host), hit.method != "mailto",
                 hit.source_url != home_url, index)
 
     best: dict[str, tuple[int, EmailHit]] = {}

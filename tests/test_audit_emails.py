@@ -42,6 +42,8 @@ class PathWeb:
         if url.scheme == "http":
             return httpx.Response(301, headers={"location": f"https://{url.host}{url.path}"})
         page = self.sites[url.host].get(url.path, 404)
+        if isinstance(page, tuple) and page[0] == "redirect":
+            return httpx.Response(301, headers={"location": page[1]})
         if isinstance(page, Exception):
             raise page
         if isinstance(page, int):
@@ -173,3 +175,63 @@ def test_no_rows_without_a_readable_home_page(engine):
     assert run.found == 3 and run.skipped == 0
     assert stored(engine) == []
     assert web.page_requests("/contact-us") == []
+
+
+def _cid(engine, place_id):
+    with Session(engine) as s:
+        return s.exec(select(Company).where(Company.place_id == place_id)).one().id
+
+
+def _rows(engine, cid):
+    with Session(engine) as s:
+        rows = s.exec(select(ContactEmail).where(ContactEmail.company_id == cid)
+                      .order_by(col(ContactEmail.rank))).all()
+        return [(r.address, r.source_url) for r in rows]
+
+
+def test_contact_page_redirected_off_site_is_not_fetched(engine):
+    """T017: FR-015, Constitution I — another host is never requested or stored."""
+    add(engine, place_id="off")
+    cid = _cid(engine, "off")
+    web = PathWeb({"clinic.co.tz": {"/": "site_emails.html",
+                                    "/contact-us": ("redirect", "https://forms.other.com/c")},
+                   "forms.other.com": {"/c": "site_contact_page.html"}})
+    run = run_audit(engine, auditor(web), company_id=cid)
+    assert run.skipped == 0
+    assert not [u for u in web.log if "forms.other.com" in u]
+    rows = _rows(engine, cid)
+    assert rows and all(src == HOME for _, src in rows)
+    assert "hello@clinic.co.tz" not in [a for a, _ in rows]
+    assert (f"contact page {CONTACT}: redirected off-site (forms.other.com)" in run.error)
+
+    add(engine, place_id="plain")
+    plain = _cid(engine, "plain")
+    run_audit(engine, auditor(site(404)), company_id=plain)
+    with Session(engine) as s:
+        codes = {c: sorted(sig.code for sig in
+                           s.exec(select(Signal).where(Signal.company_id == c)).all())
+                 for c in (cid, plain)}
+    assert codes[cid] == codes[plain]
+
+
+def test_contact_page_same_site_redirect_records_final_url(engine):
+    """T017: FR-005 — evidence is the page actually read."""
+    add(engine, place_id="same")
+    cid = _cid(engine, "same")
+    web = PathWeb({"clinic.co.tz": {"/": "site_emails.html",
+                                    "/contact-us": ("redirect", "/contact"),
+                                    "/contact": "site_contact_page.html"}})
+    run = run_audit(engine, auditor(web), company_id=cid)
+    assert ("hello@clinic.co.tz", "https://clinic.co.tz/contact") in _rows(engine, cid)
+    assert not (run.error and "contact page" in run.error)
+
+
+def test_contact_page_redirect_loop_is_bounded(engine):
+    add(engine, place_id="loop")
+    cid = _cid(engine, "loop")
+    web = PathWeb({"clinic.co.tz": {"/": "site_emails.html",
+                                    "/contact-us": ("redirect", "/contact-us")}})
+    run = run_audit(engine, auditor(web), company_id=cid)
+    assert f"contact page {CONTACT}: too many redirects" in run.error
+    assert len(web.page_requests("/contact-us")) <= 4
+    assert _rows(engine, cid) and all(src == HOME for _, src in _rows(engine, cid))

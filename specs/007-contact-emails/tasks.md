@@ -171,3 +171,8 @@ Setup (T001) → Foundational (T002–T004) → US1 (T005–T007) → US2 (T008�
 
 The MVP is Phases 1–3: addresses are collected and stored with evidence. Then the dashboard, then
 the CLI. Stop after each phase and run `uv run pytest`.
+
+## Phase 7: Convergence
+
+- [X] T016 In `src/friction/audit/service.py` `Auditor._fetch_page`, after the request, reject a contact page whose final URL (`resp.url`) is on another host than the home page (compare hosts without `www.`, as `audit/emails.py` `_host` does): return note `contact page <link>: redirected off-site (<host>)` and keep the home page results. For a same-site final URL, store `str(resp.url)` as the hits' `source_url` (T005 said `extract_emails(body, str(resp.url))`; the code uses the link) per FR-015, FR-002, Constitution I (partial)
+- [X] T017 [P] Tests in `tests/test_audit_emails.py`: the contact link redirects to another domain → no addresses from that page are stored, the note is in `run.error`, home page rows are kept and signals don't change; the contact link redirects within the same site → rows use the final URL as `source_url` per FR-015, FR-005 (missing)

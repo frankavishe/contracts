@@ -4,6 +4,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
+from urllib.parse import urljoin
 
 import httpx
 from sqlalchemy.engine import Engine
@@ -15,6 +16,7 @@ from friction.audit.emails import (
     extract_emails,
     find_contact_link,
     rank_emails,
+    site_host,
     sync_emails,
 )
 from friction.audit.fetch import MAX_BYTES, SiteSnapshot, fetch_site
@@ -23,6 +25,8 @@ from friction.audit.robots import RobotsChecker
 from friction.audit.signals import sync_signals
 from friction.models import Audit, Company, Run, utcnow
 from friction.net import request_with_retry
+
+MAX_CONTACT_HOPS = 3  # same-site redirects followed for the contact page
 
 AUDIT_CODES = frozenset(d.__name__ for d in DETECTORS)  # detector name == signal code
 
@@ -74,27 +78,43 @@ class Auditor:
         link = find_contact_link(snap.html, home)
         notes: list[str] = []
         if link is not None:
-            html, problem = self._fetch_page(link)
+            html, final_url, problem = self._fetch_page(link)
             if html is not None:
-                hits += extract_emails(html, link)
+                hits += extract_emails(html, final_url)
             else:
                 notes.append(f"contact page {link}: {problem}")
         return rank_emails(hits, home), notes
 
-    def _fetch_page(self, url: str) -> tuple[str | None, str | None]:
-        if self.robots is not None and not self.robots.allowed(url):
-            return None, "blocked by robots.txt"
-        try:
-            resp = request_with_retry(self.client, "GET", url, pacer=self.pacer, max_attempts=2,
-                                      sleep=self.sleep, follow_redirects=True)
-        except httpx.HTTPError as exc:
-            return None, (str(exc) or type(exc).__name__)[:200]
+    def _fetch_page(self, url: str) -> tuple[str | None, str, str | None]:
+        """Fetch one page, following redirects only within its own site (FR-015, Principle I).
+
+        Returns (html, final_url, problem). Another host is never requested.
+        """
+        host = site_host(url)
+        for _ in range(MAX_CONTACT_HOPS + 1):
+            if self.robots is not None and not self.robots.allowed(url):
+                return None, url, "blocked by robots.txt"
+            try:
+                resp = request_with_retry(self.client, "GET", url, pacer=self.pacer,
+                                          max_attempts=2, sleep=self.sleep,
+                                          follow_redirects=False)
+            except httpx.HTTPError as exc:
+                return None, url, (str(exc) or type(exc).__name__)[:200]
+            location = resp.headers.get("location")
+            if not (resp.is_redirect and location):
+                break
+            url = urljoin(url, location).split("#", 1)[0]
+            if site_host(url) != host:
+                return None, url, f"redirected off-site ({site_host(url)})"
+        else:
+            return None, url, "too many redirects"
         ctype = resp.headers.get("content-type", "").lower()
         if not 200 <= resp.status_code < 300:
-            return None, f"HTTP {resp.status_code}"
+            return None, url, f"HTTP {resp.status_code}"
         if ctype and "html" not in ctype:
-            return None, f"not HTML ({ctype[:50]})"
-        return resp.content[:MAX_BYTES].decode(resp.encoding or "utf-8", errors="replace"), None
+            return None, url, f"not HTML ({ctype[:50]})"
+        return (resp.content[:MAX_BYTES].decode(resp.encoding or "utf-8", errors="replace"),
+                url, None)
 
 
 def select_companies(session: Session, *, limit: int, company_id: int | None = None,
