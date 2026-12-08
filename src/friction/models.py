@@ -121,6 +121,9 @@ class OutreachMessage(SQLModel, table=True):
     sent_at: datetime = Field(default_factory=utcnow, index=True)
     status: str  # sent | failed
     error: str | None = None  # scrubbed of the password, ≤ 500 characters
+    # The Message-ID sent, angle brackets kept. None for failed sends and for sends made before
+    # phase 9 (added to existing databases by init_db).
+    message_id: str | None = None
 
 
 class ContactEmail(SQLModel, table=True):
@@ -151,3 +154,28 @@ class Suppression(SQLModel, table=True):
     note: str | None = None  # <= 500 characters, trimmed; empty -> None
     company_id: int | None = Field(default=None, foreign_key="company.id")  # lead it came from
     added_at: datetime = Field(default_factory=utcnow)
+
+
+class InboxMessage(SQLModel, table=True):
+    """One examined mailbox message, matched or not (phase 9). Never updated after insert.
+
+    Unmatched rows keep only `key`, `run_id` and `examined_at` (minimal personal data).
+    """
+
+    __tablename__ = "inbox_message"
+
+    id: int | None = Field(default=None, primary_key=True)
+    # The Message-ID header, or "sha256:<hex>" of From, Date and Subject joined by NUL (R6).
+    key: str = Field(unique=True, index=True)
+    run_id: int = Field(foreign_key="run.id")
+    examined_at: datetime = Field(default_factory=utcnow)
+    # The matched lead; None = unmatched.
+    company_id: int | None = Field(default=None, foreign_key="company.id", index=True)
+    outreach_message_id: int | None = Field(default=None, foreign_key="outreach_message.id")
+    kind: str | None = None  # bounce | soft_bounce | opt_out | auto_reply | reply; None = unmatched
+    sender: str | None = None  # lowercase address from From
+    subject: str | None = None  # <= 200 characters
+    received_at: datetime | None = None  # from Date (UTC); examined_at when missing or invalid
+    excerpt: str | None = None  # own text, whitespace collapsed, <= 500 characters
+    status_code: str | None = None  # DSN status such as 5.1.1, bounces only
+    suppressed: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))

@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     smtp_postal_address: str | None = Field(default=None, alias="SMTP_POSTAL_ADDRESS")
     send_daily_cap: int = Field(default=20, ge=0, alias="FRICTION_SEND_DAILY_CAP")  # 0 = no cap
 
+    # Phase 9: inbox intake (read-only IMAP; constitution v1.1.1)
+    imap_host: str | None = Field(default=None, alias="IMAP_HOST")
+    imap_port: int = Field(default=993, ge=1, le=65535, alias="IMAP_PORT")
+    imap_security: Literal["ssl", "starttls"] = Field(default="ssl", alias="IMAP_SECURITY")
+    imap_user: str | None = Field(default=None, alias="IMAP_USER")
+    imap_password: SecretStr | None = Field(default=None, alias="IMAP_PASSWORD")
+    imap_folder: str = Field(default="INBOX", alias="IMAP_FOLDER")
+
 
 def get_settings() -> Settings:
     return Settings()

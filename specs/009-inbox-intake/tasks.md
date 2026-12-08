@@ -16,7 +16,7 @@ description: "Task list for 009-inbox-intake"
 
 ## Phase 1: Setup
 
-- [ ] T001 [P] Create `.eml` fixtures in `tests/fixtures/inbox/`. Our sends use the Message-IDs
+- [X] T001 [P] Create `.eml` fixtures in `tests/fixtures/inbox/`. Our sends use the Message-IDs
   `<sent-1@example.com>` (to `info@clinic.co.tz`), `<sent-2@example.com>` (to `owner@spa.co.tz`)
   and `<sent-3@example.com>` (to `info@spa.co.tz`). Each fixture has its own `Message-ID` unless
   stated:
@@ -40,7 +40,7 @@ description: "Task list for 009-inbox-intake"
     Office: …", body "I am away. Please stop by our office next week."
   - `newsletter.eml`: from `news@shop.example`, no references
   - `no_message_id.eml`: an ordinary reply from `owner@spa.co.tz` without a `Message-ID` header
-- [ ] T002 [P] Add the IMAP settings to `src/friction/config.py` under a `# Phase 9: inbox intake`
+- [X] T002 [P] Add the IMAP settings to `src/friction/config.py` under a `# Phase 9: inbox intake`
   comment:
   - `imap_host: str | None` (`IMAP_HOST`)
   - `imap_port: int = 993`, `ge=1, le=65535` (`IMAP_PORT`)
@@ -54,7 +54,7 @@ description: "Task list for 009-inbox-intake"
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T003 In `src/friction/models.py`:
+- [X] T003 In `src/friction/models.py`:
   - Add `message_id: str | None = None` to `OutreachMessage`: "The `Message-ID` sent, angle
     brackets kept. None for failed sends and for sends made before this feature."
   - Add `InboxMessage` (`__tablename__ = "inbox_message"`), never updated after insert:
@@ -74,13 +74,13 @@ description: "Task list for 009-inbox-intake"
     - `excerpt` `str | None`: "own text, whitespace collapsed, ≤500 characters"
     - `status_code` `str | None`: "DSN status such as `5.1.1`, bounces only"
     - `suppressed` JSON list (`sa_column=Column(JSON, nullable=False)`, default `[]`)
-- [ ] T004 In `src/friction/db.py` `init_db`: after `create_all`, run `PRAGMA
+- [X] T004 In `src/friction/db.py` `init_db`: after `create_all`, run `PRAGMA
   table_info(outreach_message)`. When `message_id` is not listed, run `ALTER TABLE
   outreach_message ADD COLUMN message_id VARCHAR` (research R1). It must be safe to call twice.
-- [ ] T005 In `src/friction/outreach/service.py` `send_outreach`: build the `EmailMessage` once
+- [X] T005 In `src/friction/outreach/service.py` `send_outreach`: build the `EmailMessage` once
   with `build_message`, send it, and on success set `message.message_id = msg["Message-ID"]`. A
   failed send keeps `None`. Nothing else changes order.
-- [ ] T006 Create `src/friction/inbox/__init__.py` (empty) and `src/friction/inbox/mailbox.py`
+- [X] T006 Create `src/friction/inbox/__init__.py` (empty) and `src/friction/inbox/mailbox.py`
   (research R2):
   - `TIMEOUT = 30.0`
   - `class Mailbox(Protocol)` with `messages(self, since: date, limit: int) -> Iterator[bytes]`
@@ -98,7 +98,7 @@ description: "Task list for 009-inbox-intake"
     - Wraps `imaplib.IMAP4.error`, `OSError` and `ssl.SSLError` in `MailboxError` with the scrubbed
       text.
     - `imap_factory` lets tests inject a fake imaplib object.
-- [ ] T007 Create `src/friction/inbox/classify.py` (pure, no DB):
+- [X] T007 Create `src/friction/inbox/classify.py` (pure, no DB):
   - `@dataclass(frozen=True) class Parsed` with these fields: `key`, `sender`, `subject`,
     `received_at`, `references` (tuple of IDs from `In-Reply-To` and `References`), `own_text`,
     `excerpt`, `kind` (default `"reply"`), `failed` (tuple of `(address, status)`, default empty)
@@ -113,7 +113,7 @@ description: "Task list for 009-inbox-intake"
     - `received_at` comes from `parsedate_to_datetime`, converted to naive UTC; it is `None` when
       invalid.
     - The excerpt is the own text with whitespace collapsed, cut to 500 characters.
-- [ ] T008 Create `src/friction/inbox/service.py` (research R6, R7, R1):
+- [X] T008 Create `src/friction/inbox/service.py` (research R6, R7, R1):
   - `class InboxError(Exception)` (settings missing; message `Inbox not configured: missing A, B.`)
   - `@dataclass InboxSummary` with: `run_id`, `read`, `already_processed`, `bounce`,
     `soft_bounce`, `opt_out`, `auto_reply`, `reply`, `unmatched`, `suppressed: list[tuple[str,
@@ -136,7 +136,7 @@ description: "Task list for 009-inbox-intake"
     - Run counts: `found=read`, `new=matched`, `skipped=already_processed`, `updated=len(suppressed)`.
   - A matched message whose kind is not handled yet is stored with its kind (`reply` by default)
     and suppresses nothing.
-- [ ] T009 [P] In `tests/fakes.py`, add:
+- [X] T009 [P] In `tests/fakes.py`, add:
   - `FakeMailbox(messages: list[bytes], fail: Exception | None = None, fail_after: int | None =
     None)`. Its `messages(since, limit)` records `self.calls.append((since, limit))`, yields up to
     `limit` items, and raises `fail` after `fail_after` items (or at once when `fail_after` is
@@ -144,7 +144,7 @@ description: "Task list for 009-inbox-intake"
   - `imap_settings(**overrides)`: `smtp_settings` plus `IMAP_HOST=localhost`,
     `IMAP_USER=me@example.com` and `IMAP_PASSWORD=s3cret-imap`.
   - `load_eml(name) -> bytes` reading `tests/fixtures/inbox/<name>`.
-- [ ] T010 [P] Foundational tests:
+- [X] T010 [P] Foundational tests:
   - New `tests/test_db.py`:
     - Create an `outreach_message` table without `message_id` using raw SQL, then `init_db` adds
       the column.
@@ -181,7 +181,7 @@ Nothing else is suppressed.
 `dsn_hard`, `dsn_soft` and `dsn_unknown_recipient`. Only `info@clinic.co.tz` is suppressed, and a
 second run changes nothing.
 
-- [ ] T011 [US1] In `src/friction/inbox/classify.py`, add bounce detection (research R3):
+- [X] T011 [US1] In `src/friction/inbox/classify.py`, add bounce detection (research R3):
   - For a `multipart/report` with `report-type=delivery-status`, read every per-recipient block of
     `message/delivery-status` (`Final-Recipient` or `Original-Recipient`, `Action`, `Status`).
     `5.x.x` or `failed` → hard; `4.x.x` or `delayed` → soft. `kind` is `bounce` when any recipient
@@ -193,19 +193,19 @@ second run changes nothing.
     `bounce` with status `"5.0.0"`.
   - Add the `Message-ID`s of an attached `message/rfc822` or `text/rfc822-headers` part to
     `references`. The excerpt is the failure line.
-- [ ] T012 [US1] In `src/friction/inbox/service.py`, for a matched `bounce`: for each hard-failed
+- [X] T012 [US1] In `src/friction/inbox/service.py`, for a matched `bounce`: for each hard-failed
   address equal to a past `sent` recipient, call `add_suppression(session, address, "bounce",
   note=f"bounce {status}, inbox message {received:%Y-%m-%d}", company_id=lead)`. A new entry is
   added to `summary.suppressed` and to the row's `suppressed` list; `(entry, False)` increments
   `already_suppressed`. The row's `status_code` is the first hard status. `soft_bounce` suppresses
   nothing. A bounce for an address we never emailed is unmatched.
-- [ ] T013 [P] [US1] Tests in `tests/test_inbox_classify.py`:
+- [X] T013 [P] [US1] Tests in `tests/test_inbox_classify.py`:
   - `dsn_hard` → `bounce` with `("info@clinic.co.tz", "5.1.1")`, and its references include
     `<sent-1@example.com>`.
   - `dsn_soft` → `soft_bounce`.
   - `bounce_text` → `bounce` with status `5.0.0`.
   - `newsletter` → `reply`, with no failures.
-- [ ] T014 [US1] Tests in `tests/test_inbox.py` for US1 scenarios 1–5:
+- [X] T014 [US1] Tests in `tests/test_inbox.py` for US1 scenarios 1–5:
   - The entry has reason `bounce`, the lead, and a note with `5.1.1` and the date.
   - Soft → recorded as `soft_bounce` with no entry.
   - Unknown recipient → unmatched.
@@ -223,24 +223,24 @@ it differs. Our quoted line never triggers it.
 **Independent Test**: A `FakeMailbox` holding `optout_reply`, `quoted_only_no_thanks` and
 `colleague_optout`.
 
-- [ ] T015 [US2] In `src/friction/inbox/classify.py`, add opt-out detection on `own_text` only
+- [X] T015 [US2] In `src/friction/inbox/classify.py`, add opt-out detection on `own_text` only
   (research R5):
   - Whole-word, case-insensitive phrases: "no thanks", "no thank you", "unsubscribe", "remove
     me", "not interested", "do not contact", "don't contact".
   - "stop" only when the first non-empty line, with punctuation stripped, is exactly `stop`.
   - It runs after the bounce check and sets `kind="opt_out"`.
-- [ ] T016 [US2] In `src/friction/inbox/service.py`, for a matched `opt_out`, call
+- [X] T016 [US2] In `src/friction/inbox/service.py`, for a matched `opt_out`, call
   `add_suppression(..., "opt_out", note=f"opt-out reply, inbox message {received:%Y-%m-%d}",
   company_id=lead)`. Do this for the sender, and also for the matched send's `recipient` when it
   differs. Counting is the same as in T012. Addresses only, never domains.
-- [ ] T017 [P] [US2] Tests in `tests/test_inbox_classify.py`:
+- [X] T017 [P] [US2] Tests in `tests/test_inbox_classify.py`:
   - `optout_reply` → `opt_out`.
   - `quoted_only_no_thanks` → `reply`.
   - `colleague_optout` ("STOP.") → `opt_out`.
   - An inline text "please stop by our office" → `reply`.
   - An HTML-only "Unsubscribe" reply → `opt_out`.
   - "On … wrote:" split over two lines is cut.
-- [ ] T018 [US2] Tests in `tests/test_inbox.py` for US2 scenarios 1–3:
+- [X] T018 [US2] Tests in `tests/test_inbox.py` for US2 scenarios 1–3:
   - The sender is suppressed with `opt_out` and the lead, and the row kind is `opt_out`.
   - A quote-only reply suppresses nothing.
   - The colleague's reply is matched by `References` to send 3 and suppresses both
@@ -255,20 +255,20 @@ notice. The status never changes on its own (FR-016).
 
 **Independent Test**: Run the intake on `reply_ordinary` and `auto_reply`, then open the lead page.
 
-- [ ] T019 [US3] In `src/friction/inbox/classify.py`, add auto-reply detection (research R4):
+- [X] T019 [US3] In `src/friction/inbox/classify.py`, add auto-reply detection (research R4):
   - A message is an auto-reply when `Auto-Submitted` is present and not `no`, when
     `X-Autoreply` / `X-Autorespond` is present, when `Precedence: auto_reply`, or when the
     subject starts, case-insensitive, with "Out of Office", "Automatic reply", "Auto:" or
     "Autoreply".
   - This check runs after the bounce check and before the opt-out check, and sets
     `kind="auto_reply"`.
-- [ ] T020 [US3] In `src/friction/inbox/service.py`, add:
+- [X] T020 [US3] In `src/friction/inbox/service.py`, add:
   - `lead_inbox(session, company_id)`: the lead's rows, `received_at` desc then `id` desc.
   - `recent_inbox(session, limit=100)`: matched rows across leads, newest first.
   - `reply_received(session, company_id) -> InboxMessage | None`: the newest `reply` row with
     `received_at` after the lead's latest `sent` `OutreachMessage.sent_at`, but only when the
     lead's status is `contacted` (`status_of(get_review(...))`).
-- [ ] T021 [US3] In `src/friction/web/app.py`, add `inbox_items=lead_inbox(db, company_id)` and
+- [X] T021 [US3] In `src/friction/web/app.py`, add `inbox_items=lead_inbox(db, company_id)` and
   `reply_received=reply_received(db, company_id)` to the lead route context.
   In `src/friction/web/templates/lead.html`:
   - Add an "Inbox" section after "Message history" with these columns: received (UTC `%Y-%m-%d
@@ -276,7 +276,7 @@ notice. The status never changes on its own (FR-016).
     this lead.`
   - Directly above the "Mark replied" form, when `reply_received` is set, show `Reply received
     <date> UTC from <sender>.`
-- [ ] T022 [P] [US3] Tests:
+- [X] T022 [P] [US3] Tests:
   - In `tests/test_inbox_classify.py`: `auto_reply` → `auto_reply`, even though its body says
     "stop by".
   - In `tests/test_inbox.py`:
@@ -298,13 +298,13 @@ notice. The status never changes on its own (FR-016).
 **Independent Test**: Run `CliRunner` and `TestClient` against the same `FakeMailbox`, and check
 that both show the same counts.
 
-- [ ] T023 [US4] In `src/friction/cli.py`:
+- [X] T023 [US4] In `src/friction/cli.py`:
   - `_make_mailbox(settings)` returns `ImapMailbox(settings)`, next to `_make_sender`.
   - Add `inbox_app = typer.Typer(help="Read the outreach mailbox for bounces and replies (read-only).",
     no_args_is_help=True)`, registered with `app.add_typer(inbox_app, name="inbox")`.
   - `check [--since YYYY-MM-DD] [--limit 500, min 1]` and `list [--company ID] [--limit/-n 50]`.
   - Output and exit codes are exactly as in contracts/cli.md, printed with `markup=False`.
-- [ ] T024 [US4] In `src/friction/web/app.py`:
+- [X] T024 [US4] In `src/friction/web/app.py`:
   - `create_app(engine, settings=None, sender=None, mailbox=None)`. When `mailbox` is None, each
     check builds `ImapMailbox(settings)`.
   - `GET /inbox` with an optional `run` query renders `inbox.html` with `items=recent_inbox(db)`,
@@ -319,7 +319,7 @@ that both show the same counts.
     the summary box, error and notice, the "Check inbox" form, and the table with lead links.
     Empty text: `No inbox messages recorded yet.`
   - Add an `Inbox` nav link to `/inbox` in `src/friction/web/templates/base.html`.
-- [ ] T025 [US4] Tests in `tests/test_cli.py` (monkeypatch `cli._make_mailbox` and use
+- [X] T025 [US4] Tests in `tests/test_cli.py` (monkeypatch `cli._make_mailbox` and use
   `imap_settings` through the env):
   - `inbox check` prints the summary and the `Suppressed …` lines, and exits 0.
   - Missing settings → `Inbox not configured: missing …`, exit 2, no run.
@@ -327,7 +327,7 @@ that both show the same counts.
   - A mailbox failure → `Inbox check failed:` without the password, exit 2.
   - `inbox list`, with and without `--company`, plus its empty text.
   - An unknown company → exit 2.
-- [ ] T026 [US4] Tests in `tests/test_web_inbox.py`:
+- [X] T026 [US4] Tests in `tests/test_web_inbox.py`:
   - `POST /inbox/check` → 303 to `/inbox?run=<id>`, and the page shows the counts.
   - A second check shows `already processed`.
   - Missing settings → 400 with the message, nothing stored.
@@ -340,14 +340,14 @@ that both show the same counts.
 
 ## Phase 7: Polish
 
-- [ ] T027 `README.md`:
+- [X] T027 `README.md`:
   - Add a "Phase 9 — inbox intake" section covering: the `IMAP_*` settings; read-only behaviour
     (nothing marked, moved or deleted); the kinds; the opt-out rules (own text only, the "stop"
     rule); that each message is handled once; that lead status never changes on its own;
     `friction inbox check|list`; and the `/inbox` page.
   - Add `009-inbox-intake` ✅ to the phases list.
   - In the Phase 8 section, note that bounces and opt-outs can now be added by the intake.
-- [ ] T028 Run `uv run pytest` (all green) and `uv run ruff check`. Run the quickstart CLI commands
+- [X] T028 Run `uv run pytest` (all green) and `uv run ruff check`. Run the quickstart CLI commands
   against a temporary DB (`FRICTION_DB` pointed at a temp file) with a fake mailbox via a short
   script. A live IMAP check runs only if the user asks for it.
 

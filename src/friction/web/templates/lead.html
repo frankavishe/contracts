@@ -94,6 +94,9 @@
     <button type="submit">Save review</button>
     {% if review %}<span class="muted">Last changed {{ review.updated_at.strftime("%Y-%m-%d %H:%M") }} UTC</span>{% endif %}
   </form>
+  {% if reply_received %}
+  <p class="notice">Reply received {{ reply_received.received_at.strftime("%Y-%m-%d %H:%M") }} UTC from {{ reply_received.sender }}.</p>
+  {% endif %}
   {% if status == "contacted" %}
   <form method="post" action="/leads/{{ company.id }}/replied"><p><button class="secondary" type="submit">Mark replied</button></p></form>
   {% endif %}
@@ -148,5 +151,26 @@
     </tbody>
   </table>
   {% else %}<p class="muted">No emails sent to this lead.</p>{% endif %}
+</section>
+
+<section class="card" id="inbox">
+  <h2>Inbox</h2>
+  {% if inbox_items %}
+  <table>
+    <thead><tr><th>received (UTC)</th><th>kind</th><th>from</th><th>subject</th><th>excerpt</th><th>suppressed</th></tr></thead>
+    <tbody>
+    {% for m in inbox_items %}
+      <tr>
+        <td class="muted">{{ m.received_at.strftime("%Y-%m-%d %H:%M") if m.received_at else "" }}</td>
+        <td>{{ m.kind }}{% if m.status_code %} <span class="muted">{{ m.status_code }}</span>{% endif %}</td>
+        <td>{{ m.sender or "" }}</td>
+        <td>{{ m.subject or "" }}</td>
+        <td>{{ m.excerpt or "" }}</td>
+        <td>{{ m.suppressed | join(", ") }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No inbox messages for this lead.</p>{% endif %}
 </section>
 {% endblock %}

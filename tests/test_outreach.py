@@ -318,3 +318,19 @@ def test_unrelated_address_still_sends(engine, lead, settings):
         add_suppression(s, "owner@slow.co.tz", "opt_out")
     msg = send_outreach(engine, FakeSender(), settings, lead, "other@slow.co.tz")
     assert msg.status == "sent"
+
+
+# --- phase 9: the sent Message-ID is stored --------------------------------------------------
+
+def test_successful_send_stores_message_id(engine, lead, settings):
+    sender = FakeSender()
+    message = send_outreach(engine, sender, settings, lead, TO)
+    assert message.message_id == sender.sent[0]["Message-ID"]
+    assert message.message_id.startswith("<") and message.message_id.endswith("@example.com>")
+    assert rows(engine, OutreachMessage)[0].message_id == message.message_id
+
+
+def test_failed_send_stores_no_message_id(engine, lead, settings):
+    message = send_outreach(engine, FakeSender(fail=smtplib.SMTPException("down")), settings,
+                            lead, TO)
+    assert message.status == "failed" and message.message_id is None
