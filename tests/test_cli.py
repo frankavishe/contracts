@@ -1,3 +1,4 @@
+import pytest
 from sqlmodel import Session, select
 from typer.testing import CliRunner
 
@@ -419,4 +420,119 @@ def test_send_without_to_and_no_found_email_exits_2(monkeypatch, tmp_path):
     result = runner.invoke(cli.app, ["send", "--company", "1", "--yes"])
     assert result.exit_code == 2
     assert "No contact email found for this lead. Use --to." in result.output
+    assert sender.sent == [] and _sends(engine) == []
+
+
+# --- Phase 8: suppression list ------------------------------------------------------------------
+
+def test_send_to_suppressed_exits_2(monkeypatch, tmp_path):
+    from friction.outreach.suppression import add_suppression
+
+    engine, sender = _send_env(monkeypatch, tmp_path)
+    with Session(engine) as s:
+        add_suppression(s, "a@b.co.tz", "opt_out")
+    result = runner.invoke(cli.app, ["send", "--company", "1", "--to", "A@b.co.tz", "--yes"])
+    assert result.exit_code == 2
+    assert "Not sent:" in result.output and "is on the suppression list" in result.output
+    assert sender.sent == [] and _sends(engine) == []
+
+
+def _suppressions(engine):
+    from friction.models import Suppression
+
+    with Session(engine) as s:
+        return s.exec(select(Suppression)).all()
+
+
+def test_suppress_add_list_remove(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    engine = _seed_leads(tmp_path)
+    assert "The suppression list is empty." in runner.invoke(cli.app, ["suppress", "list"]).output
+
+    result = runner.invoke(cli.app, ["suppress", "add", "Info@Slow.co.tz", "--reason", "opt_out",
+                                     "--note", "asked by reply", "--company", "1"])
+    assert result.exit_code == 0, result.output
+    assert "Suppressed address info@slow.co.tz (opt_out)." in result.output
+    [entry] = _suppressions(engine)
+    assert (entry.note, entry.company_id) == ("asked by reply", 1)
+
+    result = runner.invoke(cli.app, ["suppress", "add", "spa.co.tz"])
+    assert result.exit_code == 0
+    assert "Suppressed domain spa.co.tz (manual)." in result.output
+    assert "Every address at spa.co.tz and its subdomains is now blocked." in result.output
+    assert "shared mail service" in runner.invoke(cli.app, ["suppress", "add",
+                                                            "gmail.com"]).output
+
+    again = runner.invoke(cli.app, ["suppress", "add", "info@slow.co.tz", "--reason", "bounce"])
+    assert again.exit_code == 0
+    assert "Already suppressed: info@slow.co.tz (opt_out, added " in again.output
+    assert "Nothing changed." in again.output
+
+    listed = runner.invoke(cli.app, ["suppress", "list"]).output
+    assert listed.index("gmail.com") < listed.index("spa.co.tz") < listed.index("info@slow.co.tz")
+    assert "asked by reply" in listed and "opt_out" in listed
+
+    removed = runner.invoke(cli.app, ["suppress", "remove", "GMAIL.com"])
+    assert removed.exit_code == 0 and "Removed gmail.com from the suppression list." in removed.output
+    unknown = runner.invoke(cli.app, ["suppress", "remove", "gmail.com"])
+    assert unknown.exit_code == 2 and "Not on the suppression list: gmail.com" in unknown.output
+    assert len(_suppressions(engine)) == 2
+
+
+@pytest.mark.parametrize("args, message", [
+    (["www.spa.co.tz"], 'without "www."'),
+    (["https://spa.co.tz/"], "not a web address"),
+    (["a@b.co.tz", "--reason", "spam"], "Unknown reason"),
+    (["a@b.co.tz", "--company", "99"], "Unknown lead 99"),
+])
+def test_suppress_add_refused(monkeypatch, tmp_path, args, message):
+    _env(monkeypatch, tmp_path)
+    engine = _seed_leads(tmp_path)
+    result = runner.invoke(cli.app, ["suppress", "add", *args])
+    assert result.exit_code == 2
+    assert "Not added:" in result.output and message in result.output
+    assert _suppressions(engine) == []
+
+
+def test_emails_flags_suppressed(monkeypatch, tmp_path):
+    from friction.outreach.suppression import add_suppression
+
+    _env(monkeypatch, tmp_path)
+    engine = _seed_leads(tmp_path)
+    _add_emails(engine, 1, [("info@slow.co.tz", "mailto", "https://slow.co.tz/"),
+                            ("owner@gmail.com", "text", "https://slow.co.tz/")])
+    with Session(engine) as s:
+        add_suppression(s, "info@slow.co.tz", "bounce")
+    out = runner.invoke(cli.app, ["emails"]).output
+    assert "suppressed" in out
+    [info_line] = [line for line in out.splitlines() if "info@slow.co.tz" in line]
+    [owner_line] = [line for line in out.splitlines() if "owner@gmail.com" in line]
+    assert "bounce" in info_line and "bounce" not in owner_line
+
+
+def test_send_without_to_skips_suppressed(monkeypatch, tmp_path):
+    from friction.outreach.suppression import add_suppression
+
+    engine, sender = _send_env(monkeypatch, tmp_path)
+    _add_emails(engine, 1, [("info@slow.co.tz", "mailto", "https://slow.co.tz/"),
+                            ("owner@gmail.com", "text", "https://slow.co.tz/contact")])
+    with Session(engine) as s:
+        add_suppression(s, "info@slow.co.tz", "opt_out")
+    result = runner.invoke(cli.app, ["send", "--company", "1", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert "To address found on https://slow.co.tz/contact (text)." in result.output
+    assert sender.sent[0]["To"] == "owner@gmail.com"
+
+
+def test_send_without_to_all_suppressed_exits_2(monkeypatch, tmp_path):
+    from friction.outreach.suppression import add_suppression
+
+    engine, sender = _send_env(monkeypatch, tmp_path)
+    _add_emails(engine, 1, [("info@slow.co.tz", "mailto", "https://slow.co.tz/")])
+    with Session(engine) as s:
+        add_suppression(s, "slow.co.tz", "manual")
+    result = runner.invoke(cli.app, ["send", "--company", "1", "--yes"])
+    assert result.exit_code == 2
+    assert ("Not sent: Every contact email found for this lead is suppressed. Use --to."
+            in result.output)
     assert sender.sent == [] and _sends(engine) == []

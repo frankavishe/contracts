@@ -18,7 +18,7 @@ No setup phase: no new dependency and no fixtures are needed.
 
 ## Phase 2: Foundational
 
-- [ ] T001 Add `Suppression` (`__tablename__ = "suppression"`) to `src/friction/models.py` per
+- [X] T001 Add `Suppression` (`__tablename__ = "suppression"`) to `src/friction/models.py` per
   data-model.md:
   - `id` int PK
   - `value` str, `unique=True`, `index=True` "Normalised address or bare domain, lowercase"
@@ -27,7 +27,7 @@ No setup phase: no new dependency and no fixtures are needed.
   - `note` `str | None` "≤500 characters, trimmed; empty → None"
   - `company_id` `int | None` FK `company.id` "The lead it was recorded from, if any"
   - `added_at` UTC `utcnow`
-- [ ] T002 Create `src/friction/outreach/suppression.py` (imports `models` and
+- [X] T002 Create `src/friction/outreach/suppression.py` (imports `models` and
   `audit.emails.found_emails` only; never `outreach/service.py`, research R1):
   - `REASONS = ("opt_out", "bounce", "manual")`, `MAX_NOTE = 500`, `SHARED_DOMAINS` (gmail.com,
     googlemail.com, yahoo.com, outlook.com, hotmail.com, live.com, icloud.com)
@@ -49,7 +49,7 @@ No setup phase: no new dependency and no fixtures are needed.
   - `best_sendable_email(session, company_id) -> ContactEmail | None` and
     `recipient_prefill(session, company_id) -> str` per research R5; the last recipient is read with
     its own `select(OutreachMessage.recipient)` ordered like `outreach.service.history`
-- [ ] T003 [P] Tests in `tests/test_suppression.py`:
+- [X] T003 [P] Tests in `tests/test_suppression.py`:
   - normalising: `" Info@Clinic.CO.tz "` → address lowercase; `mailto:a@x.com?subject=Hi` → `a@x.com`;
     `Spa.Co.Tz` → domain; `www.spa.co.tz`, `https://spa.co.tz`, `spa.co.tz/contact`, `spa`,
     `a b.com`, `""` refused with the R2 messages
@@ -75,19 +75,19 @@ No setup phase: no new dependency and no fixtures are needed.
 subdomain) are refused from `prepare`, `send_outreach`, the dashboard and the CLI; `other@clinic.co.tz`
 still sends.
 
-- [ ] T004 [US1] In `src/friction/outreach/service.py` `prepare()`: right after
+- [X] T004 [US1] In `src/friction/outreach/service.py` `prepare()`: right after
   `to = validate_recipient(to)`, `entry = find_suppression(session, to)`; when found raise
   `SendRefused(f"{to} is on the suppression list ({entry.kind} {entry.value}, {entry.reason}, "
   f"added {entry.added_at:%Y-%m-%d}).", 409)`. No other check changes order (research R4).
-- [ ] T005 [P] [US1] Tests in `tests/test_outreach.py`: `prepare` refuses an address entry (any
+- [X] T005 [P] [US1] Tests in `tests/test_outreach.py`: `prepare` refuses an address entry (any
   case), a domain entry and a subdomain, with 409 and the message; a `prepare` preview, then the
   address is suppressed, then `send_outreach(..., expected_digest=preview.digest)` raises,
   `FakeSender.sent` is empty, no `OutreachMessage` and no `send` `Run` exist, the lead stays
   `to_contact`; an unrelated address still sends.
-- [ ] T006 [P] [US1] Tests in `tests/test_web_send.py`: `GET /leads/{id}/send?to=<suppressed>` and
+- [X] T006 [P] [US1] Tests in `tests/test_web_send.py`: `GET /leads/{id}/send?to=<suppressed>` and
   the `POST` with a digest from an earlier preview both return 409 with the suppression message and
   send nothing.
-- [ ] T007 [P] [US1] Tests in `tests/test_cli.py`: `friction send --company ID --to <suppressed>
+- [X] T007 [P] [US1] Tests in `tests/test_cli.py`: `friction send --company ID --to <suppressed>
   --yes` exits 2 with `Not sent: … is on the suppression list …`; nothing sent or stored.
 
 **Checkpoint**: US1 complete; `uv run pytest` green.
@@ -100,7 +100,7 @@ the prefill skips suppressed addresses.
 **Independent Test**: seed a lead with two found emails and an earlier sent message; suppress the
 last recipient from the lead page; check the list page, the flag, the prefill; remove the entry.
 
-- [ ] T008 [US2] In `src/friction/web/app.py`, per contracts/http.md:
+- [X] T008 [US2] In `src/friction/web/app.py`, per contracts/http.md:
   - lead route: `recipient_prefill=recipient_prefill(db, company_id)`,
     `last_recipient=last_recipient(db, company_id)`,
     `suppressed=suppression_map(db, [e.address for e in emails] + ([last] if last else []))`
@@ -115,17 +115,17 @@ last recipient from the lead page; check the list page, the flag, the prefill; r
     `?exists=<value>` (url-encoded)
   - `POST /suppressions/{entry_id}/delete` (guarded): unknown → `not_found`; else 303 to
     `/suppressions?removed=<value>`
-- [ ] T009 [P] [US2] In `src/friction/web/templates/lead.html`: a last column in the "Contact
+- [X] T009 [P] [US2] In `src/friction/web/templates/lead.html`: a last column in the "Contact
   emails" table — `suppressed (<reason>)` when `e.address in suppressed`, otherwise an inline form
   `POST /leads/{{ company.id }}/suppress` (hidden `address`, `reason` select with `opt_out` selected,
   `note` input `maxlength="500"`, "Suppress" button); in "Message history" a `Last recipient:` line
   with the same badge or form when `last_recipient` is set.
-- [ ] T010 [P] [US2] Create `src/friction/web/templates/suppressions.html` (extends `base.html`):
+- [X] T010 [P] [US2] Create `src/friction/web/templates/suppressions.html` (extends `base.html`):
   flash messages per contracts/http.md, error notice, add form, table (value, type, reason, note,
   lead link `/leads/{id}` with the company name or `—`, added UTC, "Remove" form), empty text
   `The suppression list is empty.`; add a `Suppression list` nav link to `/suppressions` in
   `src/friction/web/templates/base.html`.
-- [ ] T011 [US2] Tests in `tests/test_web_suppress.py` (reuse `make_client`, `lead`, `SAME`/`EVIL`
+- [X] T011 [US2] Tests in `tests/test_web_suppress.py` (reuse `make_client`, `lead`, `SAME`/`EVIL`
   helpers from `tests/test_web_send.py` / `tests/test_web.py`):
   - lead page shows a Suppress form for unsuppressed found emails and the last recipient, and
     `suppressed (opt_out)` for suppressed ones
@@ -147,15 +147,15 @@ last recipient from the lead page; check the list page, the flag, the prefill; r
 
 **Independent Test**: `CliRunner` against a seeded DB with the fake sender.
 
-- [ ] T012 [US3] In `src/friction/cli.py`: `suppress_app = typer.Typer(help=…)` registered with
+- [X] T012 [US3] In `src/friction/cli.py`: `suppress_app = typer.Typer(help=…)` registered with
   `app.add_typer(suppress_app, name="suppress")`; commands `add VALUE [--reason manual] [--note]
   [--company]`, `list [--limit/-n 200]`, `remove VALUE` with the exact output and exit codes in
   contracts/cli.md (print user text with `markup=False`).
-- [ ] T013 [US3] In `src/friction/cli.py`: `emails` gains a `suppressed` column (the entry's reason
+- [X] T013 [US3] In `src/friction/cli.py`: `emails` gains a `suppressed` column (the entry's reason
   or empty, via `suppression_map`); `send` without `--to` uses `best_sendable_email`, and when found
   emails exist but all are suppressed prints `Not sent: Every contact email found for this lead is
   suppressed. Use --to.` and exits 2.
-- [ ] T014 [US3] Tests in `tests/test_cli.py`: add address with reason/note/company; add domain
+- [X] T014 [US3] Tests in `tests/test_cli.py`: add address with reason/note/company; add domain
   prints the warning; add twice → "Already suppressed", exit 0, unchanged; invalid value / reason /
   unknown company → exit 2, nothing stored; list table and empty message; remove and unknown remove
   (exit 2); `emails` shows the reason in `suppressed`; `send` without `--to` picks the unsuppressed
@@ -165,12 +165,12 @@ last recipient from the lead page; check the list page, the flag, the prefill; r
 
 ## Phase 6: Polish
 
-- [ ] T015 `README.md`: a "Phase 8 — suppression list" section (what it blocks, domain and
+- [X] T015 `README.md`: a "Phase 8 — suppression list" section (what it blocks, domain and
   subdomain matching, no `www.`/URLs, the lead-page Suppress form and `/suppressions` page,
   `friction suppress add|list|remove`, the `emails` column and `send` default, "rejected" does not
   suppress, removal deletes); add `008-suppression-list` ✅ to the phases list; in the Phase 6 and 7
   sections note that suppressed recipients are refused and skipped in the prefill.
-- [ ] T016 Run `uv run pytest` (all green) and `uv run ruff check`; run the quickstart CLI commands
+- [X] T016 Run `uv run pytest` (all green) and `uv run ruff check`; run the quickstart CLI commands
   against a temporary DB (`FRICTION_DB` pointed at a temp file).
 
 ## Dependencies

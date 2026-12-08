@@ -272,3 +272,49 @@ def test_mark_replied_only_from_contacted(engine, lead, settings):
     with Session(engine) as s:
         mark_replied(s, lead)
     assert status(engine, lead) == "replied"
+
+
+# --- Phase 8: suppression list ------------------------------------------------------------------
+
+@pytest.mark.parametrize("entry, to", [
+    ("owner@slow.co.tz", "Owner@Slow.co.tz"),
+    ("slow.co.tz", "owner@slow.co.tz"),
+    ("slow.co.tz", "info@mail.slow.co.tz"),
+])
+def test_suppressed_recipient_refused(engine, lead, settings, entry, to):
+    from friction.outreach.suppression import add_suppression
+
+    with Session(engine) as s:
+        add_suppression(s, entry, "opt_out")
+        with pytest.raises(SendRefused) as err:
+            prepare(s, settings, lead, to)
+    assert err.value.http_status == 409
+    assert "is on the suppression list (" in err.value.reason and entry in err.value.reason
+    assert "opt_out, added " in err.value.reason
+
+
+def test_suppressed_after_preview_refused_at_send(engine, lead, settings):
+    from friction.models import LeadScore
+    from friction.outreach.suppression import add_suppression
+
+    sender = FakeSender()
+    with Session(engine) as s:
+        preview = prepare(s, settings, lead, TO)
+        score_before = s.exec(select(LeadScore.score).where(LeadScore.company_id == lead)).one()
+        add_suppression(s, TO, "opt_out")
+    with pytest.raises(SendRefused, match="suppression list"):
+        send_outreach(engine, sender, settings, lead, TO, expected_digest=preview.digest)
+    assert sender.sent == [] and rows(engine, OutreachMessage) == [] and send_runs(engine) == []
+    assert status(engine, lead) == "to_contact"
+    with Session(engine) as s:
+        assert s.exec(select(LeadScore.score).where(LeadScore.company_id == lead)).one() \
+            == score_before
+
+
+def test_unrelated_address_still_sends(engine, lead, settings):
+    from friction.outreach.suppression import add_suppression
+
+    with Session(engine) as s:
+        add_suppression(s, "owner@slow.co.tz", "opt_out")
+    msg = send_outreach(engine, FakeSender(), settings, lead, "other@slow.co.tz")
+    assert msg.status == "sent"

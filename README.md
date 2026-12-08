@@ -106,7 +106,8 @@ is disabled and the page names the missing settings. To try it locally, run
 `SMTP_PORT=1025`.
 
 You are responsible for following the anti-spam and privacy rules that apply to you. Honour every
-opt-out by marking the lead `rejected`.
+opt-out by adding the address to the suppression list (Phase 8); sends to a suppressed address are
+refused. Marking the lead `rejected` stops sends to that lead only.
 
 ## Usage (Phase 7 — contact emails)
 ```powershell
@@ -131,7 +132,36 @@ Emails are not signals and do not change scores. The audit summary shows `emails
 `friction send` without `--to` uses the best found email and prints where it was found. When there
 is none, it exits with code 2. `--to` always wins. The lead page in the dashboard has a "Contact
 emails" section, and the send form's recipient is prefilled: the last recipient first, then the
-best found email.
+best found email. Suppressed addresses (Phase 8) are skipped in both.
+
+## Usage (Phase 8 — suppression list)
+```powershell
+uv run friction suppress add info@clinic.co.tz --reason opt_out --note "asked by reply" --company 12
+uv run friction suppress add spa.co.tz            # a whole domain and its subdomains
+uv run friction suppress list
+uv run friction suppress remove spa.co.tz
+```
+The suppression list holds addresses and domains that must never be emailed again: opt-outs,
+bounces or your own "do not contact". Every send checks it, in the dashboard and in
+`friction send`, both before the confirmation page and again at the moment of sending. A refused
+send stores nothing.
+
+- An address entry blocks only that address, in any letter case. A `mailto:` prefix and `?subject`
+  are removed when you add one.
+- A domain entry blocks the domain and all its subdomains: `spa.co.tz` blocks `a@spa.co.tz` and
+  `a@mail.spa.co.tz`, not `a@notspa.co.tz`. Enter the bare domain: `www.` prefixes and web addresses
+  are refused, so you always see exactly what is blocked. Adding a shared mail service such as
+  `gmail.com` is allowed, with a warning that it blocks every business using it.
+- Reasons are `opt_out`, `bounce` and `manual` (the CLI default). Notes are optional, up to 500
+  characters. Adding a value that is already on the list changes nothing.
+- On a lead's dashboard page each found email and the last recipient has a "Suppress" button
+  (reason `opt_out` preselected), or shows `suppressed (<reason>)`. The "Suppression list" page
+  lists every entry with the lead it came from, and lets you add and remove entries. Removing an
+  entry deletes it: the address can be emailed again.
+- `friction emails` shows a `suppressed` column. The recipient prefill and `friction send` without
+  `--to` skip suppressed addresses; if every found address is suppressed, `send` asks for `--to`.
+- Marking a lead `rejected` does not add anything to the list, and the list never changes lead
+  statuses, scores, signals, found emails or the message history.
 
 ## Phases
 1. `001-discovery`: Google Places discovery into SQLite ✅
@@ -141,3 +171,4 @@ best found email.
 5. `005-dashboard`: local review UI with status, notes and draft editing ✅
 6. `006-outreach`: one confirmed email per lead, with history, replies and a daily cap ✅
 7. `007-contact-emails`: public contact emails with evidence, CLI listing and recipient prefill ✅
+8. `008-suppression-list`: addresses and domains that are never emailed, from the dashboard and CLI ✅

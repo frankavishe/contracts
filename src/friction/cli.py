@@ -9,7 +9,7 @@ from rich.console import Console
 from rich.table import Table
 from sqlmodel import Session, col, func, select
 
-from friction.audit.emails import best_email, count_run_emails
+from friction.audit.emails import count_run_emails, found_emails
 from friction.audit.pagespeed import PageSpeedClient
 from friction.audit.robots import RobotsChecker
 from friction.audit.service import Auditor, run_audit
@@ -21,10 +21,16 @@ from friction.dom.render import BrowserMissing
 from friction.dom.service import DomAuditor, run_dom_audit
 from friction.models import Company, ContactEmail, DomAudit, Run, Signal, utcnow
 from friction.net import Pacer, make_client
+from friction.outreach.suppression import (REASONS, add_suppression, best_sendable_email,
+                                           domain_warning, list_suppressions,
+                                           remove_suppression, suppression_map)
 from friction.scoring.export import run_export
 from friction.scoring.service import ranked_leads, run_scoring
 
 app = typer.Typer(help="Friction-spotting lead scraper.", no_args_is_help=True)
+suppress_app = typer.Typer(help="Addresses and domains that must never be emailed.",
+                           no_args_is_help=True)
+app.add_typer(suppress_app, name="suppress")
 console = Console()
 err_console = Console(stderr=True)
 
@@ -232,13 +238,16 @@ def emails(
             stmt = stmt.where(ContactEmail.company_id == company)
         stmt = stmt.order_by(col(ContactEmail.company_id), col(ContactEmail.rank)).limit(limit)
         rows = session.exec(stmt).all()
+        blocked = suppression_map(session, [e.address for e, _ in rows])
     if not rows:
         console.print("No contact emails stored. Run friction audit (use --force for leads "
                       "audited before this phase).")
         return
-    table = Table("company_id", "name", "address", "method", "source")
+    table = Table("company_id", "name", "address", "method", "source", "suppressed")
     for e, c in rows:
-        table.add_row(str(c.id), c.name, e.address, e.method, e.source_url)
+        entry = blocked.get(e.address)
+        table.add_row(str(c.id), c.name, e.address, e.method, e.source_url,
+                      entry.reason if entry else "")
     console.print(table)
     console.print(f"{len(rows)} email(s)")
 
@@ -320,10 +329,12 @@ def send(
     engine = _engine()
     if to is None:
         with Session(engine) as session:
-            found = best_email(session, company)
+            found = best_sendable_email(session, company)
+            any_found = bool(found_emails(session, company))
         if found is None:
-            err_console.print("[red]Not sent:[/red] No contact email found for this lead. "
-                              "Use --to.")
+            reason = ("Every contact email found for this lead is suppressed." if any_found
+                      else "No contact email found for this lead.")
+            err_console.print(f"[red]Not sent:[/red] {reason} Use --to.")
             raise typer.Exit(2)
         to = found.address
         console.print(f"To address found on {found.source_url} ({found.method}).",
@@ -355,6 +366,64 @@ def send(
         raise typer.Exit(1)
     console.print(f"Sent to {message.recipient} (run #{message.run_id}). "
                   "Status is now contacted.")
+
+
+@suppress_app.command("add")
+def suppress_add(
+    value: Annotated[str, typer.Argument(help="An email address or a bare domain (spa.co.tz).")],
+    reason: Annotated[str, typer.Option("--reason", help=", ".join(REASONS))] = "manual",
+    note: Annotated[str | None, typer.Option("--note", help="At most 500 characters.")] = None,
+    company: Annotated[int | None, typer.Option("--company", help="The lead it came from.")]
+    = None,
+) -> None:
+    """Never email this address or domain (and its subdomains) again."""
+    try:
+        with Session(_engine()) as session:
+            entry, created = add_suppression(session, value, reason, note, company)
+    except ValueError as exc:
+        err_console.print(f"Not added: {exc}", markup=False, highlight=False)
+        raise typer.Exit(2)
+    if not created:
+        console.print(f"Already suppressed: {entry.value} ({entry.reason}, added "
+                      f"{entry.added_at:%Y-%m-%d}). Nothing changed.", markup=False,
+                      highlight=False)
+        return
+    console.print(f"Suppressed {entry.kind} {entry.value} ({entry.reason}).", markup=False,
+                  highlight=False)
+    warning = domain_warning(entry)
+    if warning:
+        console.print(warning, markup=False, highlight=False)
+
+
+@suppress_app.command("list")
+def suppress_list(limit: Annotated[int, typer.Option("--limit", "-n", min=1)] = 200) -> None:
+    """List suppressed addresses and domains, newest first."""
+    with Session(_engine()) as session:
+        entries = list_suppressions(session, limit)
+    if not entries:
+        console.print("The suppression list is empty.")
+        return
+    table = Table("value", "type", "reason", "note", "company_id", "added")
+    for e in entries:
+        table.add_row(e.value, e.kind, e.reason, e.note or "",
+                      str(e.company_id) if e.company_id is not None else "",
+                      f"{e.added_at:%Y-%m-%d}")
+    console.print(table)
+
+
+@suppress_app.command("remove")
+def suppress_remove(
+    value: Annotated[str, typer.Argument(help="The address or domain to remove.")],
+) -> None:
+    """Remove an entry: the address or domain can be emailed again."""
+    with Session(_engine()) as session:
+        removed = remove_suppression(session, value)
+    if not removed:
+        err_console.print(f"Not on the suppression list: {value}", markup=False,
+                          highlight=False)
+        raise typer.Exit(2)
+    console.print(f"Removed {value.strip().lower()} from the suppression list.", markup=False,
+                  highlight=False)
 
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")

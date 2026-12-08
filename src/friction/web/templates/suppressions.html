@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Suppression list{% endblock %}
+{% block content %}
+<p><a href="/">← Leads</a></p>
+<h1>Suppression list</h1>
+<p class="muted">Addresses and domains here are never emailed, from any lead. A domain also blocks its subdomains.</p>
+
+{% if added %}<p class="success">Suppressed {{ added }}.{% if warning %} {{ warning }}{% endif %}</p>{% endif %}
+{% if exists %}<p class="notice">{{ exists }} was already on the list. Nothing changed.</p>{% endif %}
+{% if removed %}<p class="success">Removed {{ removed }}. It can be emailed again.</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<section class="card">
+  <h2>Add</h2>
+  <form method="post" action="/suppressions">
+    <p>
+      <label>Address or domain<br><input type="text" name="value" size="40" maxlength="254" required placeholder="info@clinic.co.tz or spa.co.tz"></label>
+      <label>Reason<br><select name="reason">{% for r in REASONS %}<option value="{{ r }}"{% if r == "opt_out" %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
+      <label>Note<br><input type="text" name="note" size="40" maxlength="500"></label>
+    </p>
+    <button type="submit">Suppress</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Entries</h2>
+  {% if entries %}
+  <table>
+    <thead><tr><th>value</th><th>type</th><th>reason</th><th>note</th><th>lead</th><th>added (UTC)</th><th></th></tr></thead>
+    <tbody>
+    {% for e in entries %}
+      <tr>
+        <td>{{ e.value }}</td>
+        <td>{{ e.kind }}</td>
+        <td>{{ e.reason }}</td>
+        <td>{{ e.note or "" }}</td>
+        <td>{% if e.company_id in companies %}<a href="/leads/{{ e.company_id }}">{{ companies[e.company_id].name }}</a>{% else %}—{% endif %}</td>
+        <td class="muted">{{ e.added_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td><form class="inline" method="post" action="/suppressions/{{ e.id }}/delete"><button class="secondary" type="submit">Remove</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">The suppression list is empty.</p>{% endif %}
+</section>
+{% endblock %}

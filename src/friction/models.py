@@ -137,3 +137,17 @@ class ContactEmail(SQLModel, table=True):
     source_url: str  # the page it was found on
     rank: int = 0  # 0 = best for this lead
     found_at: datetime = Field(default_factory=utcnow)
+
+
+class Suppression(SQLModel, table=True):
+    """An address or domain that must never be emailed (phase 8). Added and deleted by the user."""
+
+    __tablename__ = "suppression"
+
+    id: int | None = Field(default=None, primary_key=True)
+    value: str = Field(unique=True, index=True)  # normalised address or bare domain, lowercase
+    kind: str  # address | domain
+    reason: str  # opt_out | bounce | manual
+    note: str | None = None  # <= 500 characters, trimmed; empty -> None
+    company_id: int | None = Field(default=None, foreign_key="company.id")  # lead it came from
+    added_at: datetime = Field(default_factory=utcnow)
