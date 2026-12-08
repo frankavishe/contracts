@@ -121,3 +121,19 @@ class OutreachMessage(SQLModel, table=True):
     sent_at: datetime = Field(default_factory=utcnow, index=True)
     status: str  # sent | failed
     error: str | None = None  # scrubbed of the password, ≤ 500 characters
+
+
+class ContactEmail(SQLModel, table=True):
+    """A public contact address found on a lead's website (phase 7). Replaced on each audit."""
+
+    __tablename__ = "contact_email"
+    __table_args__ = (UniqueConstraint("company_id", "address"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    company_id: int = Field(foreign_key="company.id", index=True)
+    audit_id: int = Field(foreign_key="audit.id")
+    address: str  # normalised: lowercase, no mailto query, <= 254 characters
+    method: str  # mailto | text
+    source_url: str  # the page it was found on
+    rank: int = 0  # 0 = best for this lead
+    found_at: datetime = Field(default_factory=utcnow)

@@ -19,6 +19,24 @@
 </section>
 
 <section class="card">
+  <h2>Contact emails</h2>
+  {% if emails %}
+  <table>
+    <thead><tr><th>Address</th><th>Method</th><th>Source</th></tr></thead>
+    <tbody>
+    {% for e in emails %}
+    <tr>
+      <td>{{ e.address }}</td>
+      <td>{{ e.method }}</td>
+      <td>{% if e.source_url is web_url %}<a href="{{ e.source_url }}" rel="noreferrer noopener" target="_blank">{{ e.source_url }}</a>{% else %}{{ e.source_url }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">None found on the website. Run an audit to look again.</p>{% endif %}
+</section>
+
+<section class="card">
   <h2>Signals</h2>
   {% if signals %}
   <table>
@@ -94,7 +112,7 @@
   {% endif %}
   <form method="get" action="/leads/{{ company.id }}/send">
     <fieldset{% if smtp_problems or send_block %} disabled{% endif %}>
-      <p><label>To<br><input type="email" name="to" value="{{ last_recipient }}" size="40" maxlength="254" required></label></p>
+      <p><label>To<br><input type="email" name="to" value="{{ recipient_prefill }}" size="40" maxlength="254" required></label></p>
       <p><label>Subject<br><input type="text" name="subject" value="{{ default_subject }}" size="60" maxlength="200"></label></p>
       <p><button type="submit">Send…</button> <span class="muted">You will see the full message before anything is sent.</span></p>
     </fieldset>

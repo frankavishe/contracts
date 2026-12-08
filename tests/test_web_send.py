@@ -221,3 +221,45 @@ def test_mark_replied_flow_and_filters(client, engine, lead):
     assert ">Slow</a>" in html and ">Contacted</a>" not in html
     exported = {row["name"]: row["status"] for row in read_csv(client.get("/export.csv").content)}
     assert exported == {"Slow": "replied", "Contacted": "contacted"}
+
+
+# --- 007: contact emails ----------------------------------------------------------------------
+
+def add_emails(engine, cid, rows):
+    """rows: (address, method, source_url) in rank order."""
+    from friction.audit.emails import EmailHit, sync_emails
+    from friction.models import Audit
+    with Session(engine) as s:
+        audit = Audit(company_id=cid)
+        s.add(audit)
+        s.flush()
+        sync_emails(s, cid, audit.id, [EmailHit(*r) for r in rows])
+        s.commit()
+
+
+def to_value(html: str) -> str:
+    return re.search(r'<input type="email" name="to" value="([^"]*)"', html).group(1)
+
+
+def test_lead_page_lists_found_emails_in_rank_order(client, engine, lead):
+    add_emails(engine, lead, [("info@slow.co.tz", "mailto", "https://slow.co.tz/"),
+                              ("owner@gmail.com", "text", "javascript:alert(1)")])
+    html = client.get(f"/leads/{lead}").text
+    assert "Contact emails" in html
+    assert html.index("info@slow.co.tz") < html.index("owner@gmail.com")
+    assert ('<a href="https://slow.co.tz/" rel="noreferrer noopener" target="_blank">'
+            in html)
+    assert 'href="javascript:' not in html and "javascript:alert(1)" in html
+    assert to_value(html) == "info@slow.co.tz"  # prefilled with the best email
+
+
+def test_lead_page_without_found_emails(client, lead):
+    html = client.get(f"/leads/{lead}").text
+    assert "None found on the website. Run an audit to look again." in html
+    assert to_value(html) == ""
+
+
+def test_last_recipient_wins_over_found_email(client, engine, lead):
+    add_emails(engine, lead, [("info@slow.co.tz", "mailto", "https://slow.co.tz/")])
+    assert confirm(client, lead).status_code == 303
+    assert to_value(client.get(f"/leads/{lead}").text) == TO

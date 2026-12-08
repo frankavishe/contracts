@@ -10,11 +10,19 @@ from sqlalchemy.engine import Engine
 from sqlmodel import Session, col, select
 
 from friction.audit.detectors import DETECTORS, Finding, detect
-from friction.audit.fetch import SiteSnapshot, fetch_site
+from friction.audit.emails import (
+    EmailHit,
+    extract_emails,
+    find_contact_link,
+    rank_emails,
+    sync_emails,
+)
+from friction.audit.fetch import MAX_BYTES, SiteSnapshot, fetch_site
 from friction.audit.pagespeed import PageSpeedClient, PageSpeedError
 from friction.audit.robots import RobotsChecker
 from friction.audit.signals import sync_signals
 from friction.models import Audit, Company, Run, utcnow
+from friction.net import request_with_retry
 
 AUDIT_CODES = frozenset(d.__name__ for d in DETECTORS)  # detector name == signal code
 
@@ -25,6 +33,7 @@ class AuditOutcome:
     findings: list[Finding]
     notes: list[str] = field(default_factory=list)
     unchecked: frozenset[str] = frozenset()  # codes not evaluated: existing signals are kept
+    emails: list[EmailHit] = field(default_factory=list)  # ranked; not signals (phase 7)
 
 
 class Auditor:
@@ -52,7 +61,40 @@ class Auditor:
             except PageSpeedError as exc:
                 notes.append(str(exc))
         unchecked = frozenset({"slow_mobile"}) if snap.reachable and psi is None else frozenset()
-        return AuditOutcome(snap, detect(company, snap, psi), notes, unchecked)
+        emails, email_notes = self._collect_emails(snap)
+        return AuditOutcome(snap, detect(company, snap, psi), notes + email_notes, unchecked,
+                            emails)
+
+    def _collect_emails(self, snap: SiteSnapshot) -> tuple[list[EmailHit], list[str]]:
+        """Home page addresses plus at most one same-site contact page (research R5)."""
+        if snap.html is None:
+            return [], []
+        home = snap.final_url or snap.requested_url
+        hits = extract_emails(snap.html, home)
+        link = find_contact_link(snap.html, home)
+        notes: list[str] = []
+        if link is not None:
+            html, problem = self._fetch_page(link)
+            if html is not None:
+                hits += extract_emails(html, link)
+            else:
+                notes.append(f"contact page {link}: {problem}")
+        return rank_emails(hits, home), notes
+
+    def _fetch_page(self, url: str) -> tuple[str | None, str | None]:
+        if self.robots is not None and not self.robots.allowed(url):
+            return None, "blocked by robots.txt"
+        try:
+            resp = request_with_retry(self.client, "GET", url, pacer=self.pacer, max_attempts=2,
+                                      sleep=self.sleep, follow_redirects=True)
+        except httpx.HTTPError as exc:
+            return None, (str(exc) or type(exc).__name__)[:200]
+        ctype = resp.headers.get("content-type", "").lower()
+        if not 200 <= resp.status_code < 300:
+            return None, f"HTTP {resp.status_code}"
+        if ctype and "html" not in ctype:
+            return None, f"not HTML ({ctype[:50]})"
+        return resp.content[:MAX_BYTES].decode(resp.encoding or "utf-8", errors="replace"), None
 
 
 def select_companies(session: Session, *, limit: int, company_id: int | None = None,
@@ -101,6 +143,7 @@ def run_audit(engine: Engine, auditor: Auditor, *, limit: int = 20,
                     session.flush()
                     new, updated = sync_signals(session, cid, audit.id, outcome.findings,
                                                 owned=AUDIT_CODES, unchecked=outcome.unchecked)
+                    sync_emails(session, cid, audit.id, outcome.emails)
                     run.found += 1
                     run.new += new
                     run.updated += updated
