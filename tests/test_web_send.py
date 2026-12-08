@@ -263,3 +263,19 @@ def test_last_recipient_wins_over_found_email(client, engine, lead):
     add_emails(engine, lead, [("info@slow.co.tz", "mailto", "https://slow.co.tz/")])
     assert confirm(client, lead).status_code == 303
     assert to_value(client.get(f"/leads/{lead}").text) == TO
+
+
+# --- Phase 8: suppression list ------------------------------------------------------------------
+
+def test_suppressed_recipient_refused_on_preview_and_confirm(client, engine, lead, sender):
+    from friction.outreach.suppression import add_suppression
+
+    page = preview(client, lead)
+    data = form_values(page.text)
+    with Session(engine) as s:
+        add_suppression(s, "slow.co.tz", "bounce")
+    refused = preview(client, lead)
+    assert refused.status_code == 409 and "is on the suppression list" in refused.text
+    r = client.post(f"/leads/{lead}/send", data=data, headers=SAME)
+    assert r.status_code == 409 and "domain slow.co.tz, bounce" in r.text
+    assert sender.sent == [] and stored(engine) == []

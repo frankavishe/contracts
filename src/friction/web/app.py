@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -16,6 +16,9 @@ from friction.models import Company, DomAudit, LeadScore, Signal, utcnow
 from friction.outreach.sender import Sender, SmtpSender, smtp_problems
 from friction.outreach.service import (SendRefused, block_reason, default_subject, history,
                                        last_recipient, mark_replied, prepare, send_outreach)
+from friction.outreach.suppression import (REASONS, add_suppression, domain_warning,
+                                           list_suppressions, recipient_prefill, remove_by_id,
+                                           suppression_map)
 from friction.review.service import (STATUSES, effective_draft, get_review, get_reviews,
                                      save_draft, scored_signals, set_review, status_of)
 from friction.scoring.drafts import outreach_draft
@@ -44,6 +47,7 @@ def create_app(engine: Engine, settings: Settings | None = None,
     screenshot_root = Path(settings.screenshot_dir).resolve()
     templates = Jinja2Templates(directory=TEMPLATES)
     templates.env.globals["STATUSES"] = STATUSES
+    templates.env.globals["REASONS"] = REASONS
     templates.env.tests["web_url"] = is_web_url
     app = FastAPI(title="friction dashboard", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -99,7 +103,8 @@ def create_app(engine: Engine, settings: Settings | None = None,
         review = get_review(db, company_id)
         scored = scored_signals(db, company_id)
         emails = found_emails(db, company_id)  # rank order; [0] is the best
-        prefill = last_recipient(db, company_id) or (emails[0].address if emails else "")
+        last = last_recipient(db, company_id)
+        suppressed = suppression_map(db, [e.address for e in emails] + ([last] if last else []))
         return render(request, "lead.html", company=company, lead_score=lead_score,
                       signals=signals, dom=dom, review=review, status=status_of(review),
                       closed=company.business_status == CLOSED,
@@ -109,7 +114,8 @@ def create_app(engine: Engine, settings: Settings | None = None,
                       smtp_problems=smtp_problems(settings),
                       send_block=block_reason(db, settings, company),
                       default_subject=default_subject(company),
-                      recipient_prefill=prefill, emails=emails,
+                      recipient_prefill=recipient_prefill(db, company_id), emails=emails,
+                      last_recipient=last, suppressed=suppressed,
                       messages=history(db, company_id), just_sent=bool(sent),
                       just_failed=bool(failed))
 
@@ -141,6 +147,58 @@ def create_app(engine: Engine, settings: Settings | None = None,
         except SendRefused as exc:
             return refused(request, company_id, exc)
         return redirect(f"/leads/{company_id}")
+
+    @app.post("/leads/{company_id}/suppress", dependencies=guarded)
+    def suppress_lead_address(request: Request, company_id: int, db: Db,
+                              address: Annotated[str, Form()] = "",
+                              reason: Annotated[str, Form()] = "opt_out",
+                              note: Annotated[str, Form()] = ""):
+        if db.get(Company, company_id) is None:
+            return not_found(request)
+        try:
+            add_suppression(db, address, reason, note, company_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return redirect(f"/leads/{company_id}")
+
+    def suppressions_page(request: Request, db: Session, status_code: int = 200,
+                          error: str | None = None, added: str = "", exists: str = "",
+                          removed: str = ""):
+        entries = list_suppressions(db)
+        ids = {e.company_id for e in entries if e.company_id is not None}
+        companies = ({c.id: c for c in db.exec(select(Company)
+                                                .where(col(Company.id).in_(ids))).all()}
+                     if ids else {})
+        warning = None
+        if added:
+            entry = next((e for e in entries if e.value == added), None)
+            warning = domain_warning(entry) if entry is not None else None
+        return render(request, "suppressions.html", status_code=status_code, entries=entries,
+                      companies=companies, error=error, added=added, exists=exists,
+                      removed=removed, warning=warning)
+
+    @app.get("/suppressions")
+    def suppressions(request: Request, db: Db, added: str = "", exists: str = "",
+                     removed: str = ""):
+        return suppressions_page(request, db, added=added, exists=exists, removed=removed)
+
+    @app.post("/suppressions", dependencies=guarded)
+    def suppressions_add(request: Request, db: Db, value: Annotated[str, Form()] = "",
+                         reason: Annotated[str, Form()] = "opt_out",
+                         note: Annotated[str, Form()] = ""):
+        try:
+            entry, created = add_suppression(db, value, reason, note)
+        except ValueError as exc:
+            return suppressions_page(request, db, status_code=400, error=str(exc))
+        flag = "added" if created else "exists"
+        return redirect(f"/suppressions?{flag}={quote(entry.value)}")
+
+    @app.post("/suppressions/{entry_id}/delete", dependencies=guarded)
+    def suppressions_delete(request: Request, entry_id: int, db: Db):
+        entry = remove_by_id(db, entry_id)
+        if entry is None:
+            return not_found(request)
+        return redirect(f"/suppressions?removed={quote(entry.value)}")
 
     @app.post("/leads/{company_id}/review", dependencies=guarded)
     def review(request: Request, company_id: int, db: Db,

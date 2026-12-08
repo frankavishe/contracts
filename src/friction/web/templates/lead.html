@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% block title %}{{ company.name }}{% endblock %}
 {% block content %}
+{% macro suppress_control(address) -%}
+{% set entry = suppressed.get(address | lower) %}
+{% if entry %}<span class="status status-rejected">suppressed ({{ entry.reason }})</span>
+{% else %}<form class="inline" method="post" action="/leads/{{ company.id }}/suppress">
+  <input type="hidden" name="address" value="{{ address }}">
+  <select name="reason" aria-label="Reason">{% for r in REASONS %}<option value="{{ r }}"{% if r == "opt_out" %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+  <input type="text" name="note" maxlength="500" placeholder="note (optional)" aria-label="Note">
+  <button class="secondary" type="submit">Suppress</button>
+</form>{% endif %}
+{%- endmacro %}
 <p><a href="/">← Leads</a></p>
 <h1>{{ company.name }}</h1>
 {% if closed %}<p class="notice">This business is permanently closed. It is not scored or exported.</p>{% endif %}
@@ -22,13 +32,14 @@
   <h2>Contact emails</h2>
   {% if emails %}
   <table>
-    <thead><tr><th>Address</th><th>Method</th><th>Source</th></tr></thead>
+    <thead><tr><th>Address</th><th>Method</th><th>Source</th><th>Suppression</th></tr></thead>
     <tbody>
     {% for e in emails %}
     <tr>
       <td>{{ e.address }}</td>
       <td>{{ e.method }}</td>
       <td>{% if e.source_url is web_url %}<a href="{{ e.source_url }}" rel="noreferrer noopener" target="_blank">{{ e.source_url }}</a>{% else %}{{ e.source_url }}{% endif %}</td>
+      <td>{{ suppress_control(e.address) }}</td>
     </tr>
     {% endfor %}
     </tbody>
@@ -121,6 +132,7 @@
 
 <section class="card">
   <h2>Message history</h2>
+  {% if last_recipient %}<p>Last recipient: {{ last_recipient }} {{ suppress_control(last_recipient) }}</p>{% endif %}
   {% if messages %}
   <table>
     <thead><tr><th>time (UTC)</th><th>to</th><th>subject</th><th>result</th></tr></thead>

@@ -20,6 +20,7 @@ from sqlmodel import Session, col, func, select
 from friction.config import Settings
 from friction.models import Company, OutreachMessage, Run, utcnow
 from friction.outreach.sender import Sender, scrub, smtp_problems
+from friction.outreach.suppression import find_suppression
 from friction.review.service import get_review, lead_draft, set_status, status_of
 from friction.scoring.service import CLOSED
 
@@ -176,6 +177,10 @@ def prepare(session: Session, settings: Settings, company_id: int, to: str,
     if status_of(get_review(session, company_id)) != SENDABLE_STATUS:
         raise SendRefused('Only leads with status "to_contact" can be emailed.', 409)
     to = validate_recipient(to)
+    entry = find_suppression(session, to)
+    if entry is not None:
+        raise SendRefused(f"{to} is on the suppression list ({entry.kind} {entry.value}, "
+                          f"{entry.reason}, added {entry.added_at:%Y-%m-%d}).", 409)
     subject = validate_subject(subject if (subject or "").strip() else default_subject(company))
     draft = lead_draft(session, company)
     if not draft.strip():
