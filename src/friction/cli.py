@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.table import Table
 from sqlmodel import Session, col, func, select
 
+from friction.audit.emails import best_email, count_run_emails
 from friction.audit.pagespeed import PageSpeedClient
 from friction.audit.robots import RobotsChecker
 from friction.audit.service import Auditor, run_audit
@@ -18,7 +19,7 @@ from friction.discovery.places import MAX_RESULTS, PlacesClient, PlacesError
 from friction.discovery.service import run_discovery
 from friction.dom.render import BrowserMissing
 from friction.dom.service import DomAuditor, run_dom_audit
-from friction.models import Company, DomAudit, Run, Signal, utcnow
+from friction.models import Company, ContactEmail, DomAudit, Run, Signal, utcnow
 from friction.net import Pacer, make_client
 from friction.scoring.export import run_export
 from friction.scoring.service import ranked_leads, run_scoring
@@ -114,8 +115,10 @@ def audit(
         except Exception as exc:
             err_console.print(f"[red]Audit failed:[/red] {exc}")
             raise typer.Exit(1)
+    with Session(engine) as session:
+        n_emails = count_run_emails(session, run.id)
     console.print(f"Run #{run.id}: audited={run.found} signals={run.new + run.updated} "
-                  f"new={run.new} skipped={run.skipped}")
+                  f"new={run.new} emails={n_emails} skipped={run.skipped}")
     if run.found == 0 and run.skipped == 0:
         console.print("Nothing to audit. All leads were audited recently (use --force).")
     if run.error:
@@ -218,6 +221,29 @@ def signals(
 
 
 @app.command()
+def emails(
+    company: Annotated[int | None, typer.Option("--company", help="Only this company ID.")] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1)] = 50,
+) -> None:
+    """List contact emails found on the leads' websites, best first per lead."""
+    with Session(_engine()) as session:
+        stmt = select(ContactEmail, Company).join(Company)
+        if company is not None:
+            stmt = stmt.where(ContactEmail.company_id == company)
+        stmt = stmt.order_by(col(ContactEmail.company_id), col(ContactEmail.rank)).limit(limit)
+        rows = session.exec(stmt).all()
+    if not rows:
+        console.print("No contact emails stored. Run friction audit (use --force for leads "
+                      "audited before this phase).")
+        return
+    table = Table("company_id", "name", "address", "method", "source")
+    for e, c in rows:
+        table.add_row(str(c.id), c.name, e.address, e.method, e.source_url)
+    console.print(table)
+    console.print(f"{len(rows)} email(s)")
+
+
+@app.command()
 def score(
     company: Annotated[int | None, typer.Option("--company", help="Score one company ID.")] = None,
 ) -> None:
@@ -278,7 +304,9 @@ def _make_sender(settings):
 @app.command()
 def send(
     company: Annotated[int, typer.Option("--company", help="The lead's company ID.")],
-    to: Annotated[str, typer.Option("--to", help="Recipient email address.")],
+    to: Annotated[str | None, typer.Option(
+        "--to", help="Recipient email address. Default: the best email found on the website.")]
+    = None,
     subject: Annotated[str | None, typer.Option("--subject", help="Default: from the name.")]
     = None,
     again: Annotated[bool, typer.Option("--again", help="Allow a second email to this lead.")]
@@ -290,6 +318,16 @@ def send(
 
     settings = get_settings()
     engine = _engine()
+    if to is None:
+        with Session(engine) as session:
+            found = best_email(session, company)
+        if found is None:
+            err_console.print("[red]Not sent:[/red] No contact email found for this lead. "
+                              "Use --to.")
+            raise typer.Exit(2)
+        to = found.address
+        console.print(f"To address found on {found.source_url} ({found.method}).",
+                      markup=False, highlight=False)
     try:
         with Session(engine) as session:
             preview = prepare(session, settings, company, to, subject)

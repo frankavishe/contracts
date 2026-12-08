@@ -85,7 +85,8 @@ uv run friction send --company 12 --to owner@example.co.tz            # shows th
 uv run friction send --company 12 --to owner@example.co.tz --subject "Your booking page" --yes
 ```
 In the dashboard, open a lead whose status is `to_contact`, enter the recipient and the subject,
-and press "Send…". A confirmation page shows the exact message: your draft, your signature and
+and press "Send…". The recipient is prefilled with the last address you emailed, or else with the
+best contact email found on the lead's website (Phase 7). A confirmation page shows the exact message: your draft, your signature and
 an opt-out line. Nothing is sent until you press "Confirm and send". On success the lead becomes
 `contacted`. Mark it `replied` when the business answers. Every attempt, sent or failed, is kept
 in the lead's message history and recorded as a `send` run (`friction runs`).
@@ -107,6 +108,31 @@ is disabled and the page names the missing settings. To try it locally, run
 You are responsible for following the anti-spam and privacy rules that apply to you. Honour every
 opt-out by marking the lead `rejected`.
 
+## Usage (Phase 7 — contact emails)
+```powershell
+uv run friction audit --force -n 50        # re-audit older leads to collect their emails
+uv run friction emails                     # all stored addresses, best first per lead
+uv run friction emails --company 12
+uv run friction send --company 12          # no --to: uses the lead's best found email
+```
+`friction audit` now also collects public contact emails from the lead's own website: `mailto:`
+links and addresses written in the visible text of the home page, plus at most one same-site page
+whose link mentions "contact" (also `kontakt`, `wasiliana`). That page is skipped when robots.txt
+disallows it. If it fails, the home page results are kept and the reason appears in the run notes.
+Scripts, styles, comments and obfuscated forms (`info [at] x`) are ignored. Image and asset names
+(`logo@2x.png`), placeholder domains (`example.com`, reserved TLDs such as `.example`, Sentry/Wix
+tracking addresses) and no-reply addresses are dropped.
+
+Each address is stored with its evidence: the page it was found on and the method (`mailto` or
+`text`). Up to 20 per lead are ranked: the site's own domain first, then `mailto` before text,
+then the home page before the contact page. Each audit replaces the lead's stored addresses.
+Emails are not signals and do not change scores. The audit summary shows `emails=<n>`.
+
+`friction send` without `--to` uses the best found email and prints where it was found. When there
+is none, it exits with code 2. `--to` always wins. The lead page in the dashboard has a "Contact
+emails" section, and the send form's recipient is prefilled: the last recipient first, then the
+best found email.
+
 ## Phases
 1. `001-discovery`: Google Places discovery into SQLite ✅
 2. `002-audit`: website, SSL, mobile speed and contact checks ✅
@@ -114,3 +140,4 @@ opt-out by marking the lead `rejected`.
 4. `004-scoring-export`: ranked CSV with outreach drafts ✅
 5. `005-dashboard`: local review UI with status, notes and draft editing ✅
 6. `006-outreach`: one confirmed email per lead, with history, replies and a daily cap ✅
+7. `007-contact-emails`: public contact emails with evidence, CLI listing and recipient prefill ✅

@@ -10,6 +10,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, col, select
 
+from friction.audit.emails import found_emails
 from friction.config import Settings, get_settings
 from friction.models import Company, DomAudit, LeadScore, Signal, utcnow
 from friction.outreach.sender import Sender, SmtpSender, smtp_problems
@@ -97,6 +98,8 @@ def create_app(engine: Engine, settings: Settings | None = None,
                       .order_by(col(DomAudit.audited_at).desc())).first()
         review = get_review(db, company_id)
         scored = scored_signals(db, company_id)
+        emails = found_emails(db, company_id)  # rank order; [0] is the best
+        prefill = last_recipient(db, company_id) or (emails[0].address if emails else "")
         return render(request, "lead.html", company=company, lead_score=lead_score,
                       signals=signals, dom=dom, review=review, status=status_of(review),
                       closed=company.business_status == CLOSED,
@@ -106,7 +109,7 @@ def create_app(engine: Engine, settings: Settings | None = None,
                       smtp_problems=smtp_problems(settings),
                       send_block=block_reason(db, settings, company),
                       default_subject=default_subject(company),
-                      last_recipient=last_recipient(db, company_id) or "",
+                      recipient_prefill=prefill, emails=emails,
                       messages=history(db, company_id), just_sent=bool(sent),
                       just_failed=bool(failed))
 

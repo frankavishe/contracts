@@ -88,7 +88,7 @@ def test_audit_without_pagespeed_key_warns(monkeypatch, tmp_path):
     result = runner.invoke(cli.app, ["audit"])
     assert result.exit_code == 0, result.output
     assert "PAGESPEED_API_KEY" in result.output
-    assert "audited=2 signals=2 new=2 skipped=0" in result.output
+    assert "audited=2 signals=2 new=2 emails=0 skipped=0" in result.output
 
     again = runner.invoke(cli.app, ["audit"])
     assert "Nothing to audit" in again.output
@@ -354,3 +354,69 @@ def test_send_failure_exit_1_hides_password(monkeypatch, tmp_path):
     assert "hunter2" not in result.output
     [m] = _sends(engine)
     assert m.status == "failed"
+
+
+# --- Phase 7: contact emails --------------------------------------------------------------------
+
+def _add_emails(engine, cid, rows):
+    from friction.audit.emails import EmailHit, sync_emails
+    from friction.models import Audit
+
+    with Session(engine) as s:
+        audit = Audit(company_id=cid)
+        s.add(audit)
+        s.flush()
+        sync_emails(s, cid, audit.id, [EmailHit(*r) for r in rows])
+        s.commit()
+
+
+def test_emails_lists_filters_and_empty(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    engine = _seed_leads(tmp_path)
+    empty = runner.invoke(cli.app, ["emails"])
+    assert empty.exit_code == 0 and "No contact emails stored. Run friction audit" in empty.output
+
+    _add_emails(engine, 1, [("info@slow.co.tz", "mailto", "https://slow.co.tz/"),
+                            ("owner@gmail.com", "text", "https://slow.co.tz/contact")])
+    _add_emails(engine, 2, [("hi@two.co.tz", "text", "https://two.co.tz/")])
+    result = runner.invoke(cli.app, ["emails"])
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert out.index("info@slow.co.tz") < out.index("owner@gmail.com") < out.index("hi@two.co.tz")
+    assert "mailto" in out and "3 email(s)" in out
+
+    only = runner.invoke(cli.app, ["emails", "--company", "2"]).output
+    assert "hi@two.co.tz" in only and "info@slow.co.tz" not in only
+    assert "1 email(s)" in runner.invoke(cli.app, ["emails", "-n", "1"]).output
+
+
+def test_send_without_to_uses_found_email(monkeypatch, tmp_path):
+    engine, sender = _send_env(monkeypatch, tmp_path)
+    _add_emails(engine, 1, [("info@slow.co.tz", "mailto", "https://slow.co.tz/")])
+
+    declined = runner.invoke(cli.app, ["send", "--company", "1"], input="n\n")
+    assert declined.exit_code == 0, declined.output
+    assert "To address found on https://slow.co.tz/ (mailto)." in declined.output
+    assert "To:      info@slow.co.tz" in declined.output
+    assert sender.sent == [] and _sends(engine) == []
+
+    result = runner.invoke(cli.app, ["send", "--company", "1", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert "Sent to info@slow.co.tz" in result.output
+    assert sender.sent[0]["To"] == "info@slow.co.tz"
+
+
+def test_send_to_overrides_found_email(monkeypatch, tmp_path):
+    engine, _ = _send_env(monkeypatch, tmp_path)
+    _add_emails(engine, 1, [("info@slow.co.tz", "mailto", "https://slow.co.tz/")])
+    result = runner.invoke(cli.app, ["send", "--company", "1", "--to", "a@b.co.tz", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert "To address found" not in result.output and "Sent to a@b.co.tz" in result.output
+
+
+def test_send_without_to_and_no_found_email_exits_2(monkeypatch, tmp_path):
+    engine, sender = _send_env(monkeypatch, tmp_path)
+    result = runner.invoke(cli.app, ["send", "--company", "1", "--yes"])
+    assert result.exit_code == 2
+    assert "No contact email found for this lead. Use --to." in result.output
+    assert sender.sent == [] and _sends(engine) == []
