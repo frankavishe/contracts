@@ -5,6 +5,7 @@ run. Everything it returns goes through the same `RenderedPage` the fake rendere
 """
 
 import time
+from typing import Self
 
 from friction.dom.render import BrowserMissing, RenderedPage, RenderError
 from friction.net import USER_AGENT
@@ -40,7 +41,7 @@ class PlaywrightRenderer:
         self._pw = None
         self._browser = None
 
-    def __enter__(self) -> "PlaywrightRenderer":
+    def __enter__(self) -> Self:
         from playwright.sync_api import Error as PlaywrightError
         from playwright.sync_api import sync_playwright
 

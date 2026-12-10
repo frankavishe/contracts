@@ -127,7 +127,7 @@ def audit(
         try:
             run = run_audit(engine, auditor, limit=limit, company_id=company, force=force,
                             stale_days=settings.audit_stale_days)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  (report any failure, exit cleanly)
             err_console.print(f"[red]Audit failed:[/red] {exc}")
             raise typer.Exit(1)
     with Session(engine) as session:
@@ -167,7 +167,7 @@ def dom_audit(
                 try:
                     run = run_dom_audit(engine, auditor, limit=limit, company_id=company,
                                         force=force, stale_days=settings.dom_stale_days)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001  (report any failure, exit cleanly)
                     err_console.print(f"[red]DOM audit failed:[/red] {exc}")
                     raise typer.Exit(1)
         except BrowserMissing:
@@ -268,7 +268,7 @@ def score(
     """Score leads from their stored signals (sum of severities)."""
     try:
         run = run_scoring(_engine(), company_id=company)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  (report any failure, exit cleanly)
         err_console.print(f"[red]Scoring failed:[/red] {exc}")
         raise typer.Exit(1)
     console.print(f"Run #{run.id}: scored={run.found} leads={run.new} changed={run.updated}")

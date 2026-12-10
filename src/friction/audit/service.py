@@ -171,7 +171,7 @@ def run_audit(engine: Engine, auditor: Auditor, *, limit: int = 20,
                                  if n != "blocked by robots.txt")
                     session.add(run)
                     session.commit()
-                except Exception as exc:  # isolate per-company failures (FR-010)
+                except Exception as exc:  # noqa: BLE001  (isolate per-company failures, FR-010)
                     session.rollback()
                     run.skipped += 1
                     notes.append(f"#{cid}: {type(exc).__name__}: {exc}")

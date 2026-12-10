@@ -21,9 +21,9 @@ def company(website=URL):
 
 
 def snap(**kw):
-    base = dict(requested_url=URL, final_url=URL, status=200, html=html("site_good.html"),
-                http_probe_url="http://clinic.co.tz/", http_final_url=URL,
-                http_redirects_to_https=True)
+    base = {"requested_url": URL, "final_url": URL, "status": 200,
+            "html": html("site_good.html"), "http_probe_url": "http://clinic.co.tz/",
+            "http_final_url": URL, "http_redirects_to_https": True}
     base.update(kw)
     return SiteSnapshot(**base)
 

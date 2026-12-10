@@ -127,7 +127,7 @@ def run_dom_audit(engine: Engine, auditor: DomAuditor, *, limit: int = 10,
                         run.updated += updated
                     session.add(run)
                     session.commit()
-                except Exception as exc:  # isolate per-company failures (FR-010)
+                except Exception as exc:  # noqa: BLE001  (isolate per-company failures, FR-010)
                     session.rollback()
                     run.skipped += 1
                     notes.append(f"#{cid}: {type(exc).__name__}: {exc}")

@@ -108,7 +108,7 @@ def build_message(settings: Settings, to: str, subject: str, body: str) -> Email
 
 
 def digest(to: str, subject: str, body: str) -> str:
-    return hashlib.sha256("\x00".join((to, subject, body)).encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{to}\x00{subject}\x00{body}".encode()).hexdigest()
 
 
 # --- queries ----------------------------------------------------------------------------------
