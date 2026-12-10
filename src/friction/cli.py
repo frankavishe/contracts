@@ -21,9 +21,15 @@ from friction.dom.render import BrowserMissing
 from friction.dom.service import DomAuditor, run_dom_audit
 from friction.models import Company, ContactEmail, DomAudit, Run, Signal, utcnow
 from friction.net import Pacer, make_client
-from friction.outreach.suppression import (REASONS, add_suppression, best_sendable_email,
-                                           domain_warning, list_suppressions,
-                                           remove_suppression, suppression_map)
+from friction.outreach.suppression import (
+    REASONS,
+    add_suppression,
+    best_sendable_email,
+    domain_warning,
+    list_suppressions,
+    remove_suppression,
+    suppression_map,
+)
 from friction.scoring.export import run_export
 from friction.scoring.service import ranked_leads, run_scoring
 

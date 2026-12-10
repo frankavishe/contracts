@@ -6,8 +6,14 @@ import pytest
 from sqlmodel import Session, select
 
 from friction.inbox.mailbox import MailboxError
-from friction.inbox.service import (InboxError, check_inbox, lead_inbox, reply_received,
-                                    run_summary, summary_lines)
+from friction.inbox.service import (
+    InboxError,
+    check_inbox,
+    lead_inbox,
+    reply_received,
+    run_summary,
+    summary_lines,
+)
 from friction.models import InboxMessage, LeadReview, OutreachMessage, Run, Suppression
 from friction.outreach.suppression import add_suppression
 from friction.review.service import set_review
@@ -291,3 +297,42 @@ def test_no_reply_notice_when_reply_older_than_last_send(engine, leads, settings
              datetime(2026, 12, 9, 8, 0, tzinfo=UTC))
     with Session(engine) as s:
         assert reply_received(s, leads["spa"]) is None
+
+
+# --- convergence (T029, T030) ----------------------------------------------------------------
+
+def two_recipient_dsn() -> bytes:
+    """`dsn_hard` with a second failed recipient we also emailed (send 3)."""
+    raw = load_eml("dsn_hard.eml").replace(b"<dsn-hard-1@", b"<dsn-hard-2@")
+    extra = (b"\r\n\r\nFinal-Recipient: rfc822; info@spa.co.tz\r\nAction: failed\r\n"
+             b"Status: 5.1.2\r\n")
+    marker = b"Diagnostic-Code: smtp; 550 5.1.1 User unknown"
+    raw = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    assert marker in raw
+    return raw.replace(marker, marker + extra, 1)
+
+
+def test_run_summary_matches_live_counts_for_multi_recipient_bounce(engine, leads, settings):
+    with Session(engine) as s:
+        add_suppression(s, "info@spa.co.tz", "manual")
+    summary = check_inbox(engine, FakeMailbox([two_recipient_dsn()]), settings)
+    assert summary.bounce == 1
+    assert summary.suppressed == [("info@clinic.co.tz", "bounce", leads["clinic"])]
+    assert summary.already_suppressed == 1
+    assert all_rows(engine, InboxMessage)[0].already_suppressed == 1
+    assert run_summary_equal(engine, summary)
+
+
+def test_unexpected_error_marks_run_failed_and_reraises(engine, leads, settings, monkeypatch):
+    from friction.inbox import service
+
+    def boom(raw):
+        raise RuntimeError("disk is full s3cret-imap")
+
+    monkeypatch.setattr(service, "_parse", boom)
+    with pytest.raises(RuntimeError):
+        check_inbox(engine, FakeMailbox([load_eml("newsletter.eml")]), settings)
+    (only,) = inbox_runs(engine)
+    assert only.status == "failed" and only.finished_at is not None
+    assert "RuntimeError" in only.error and "s3cret-imap" not in only.error
+    assert all_rows(engine, InboxMessage) == []

@@ -179,3 +179,5 @@ class InboxMessage(SQLModel, table=True):
     excerpt: str | None = None  # own text, whitespace collapsed, <= 500 characters
     status_code: str | None = None  # DSN status such as 5.1.1, bounces only
     suppressed: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    # Addresses this message would have suppressed that were already on the list.
+    already_suppressed: int = 0

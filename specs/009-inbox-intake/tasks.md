@@ -375,3 +375,8 @@ Setup (T001–T002) → Foundational (T003–T010) → US1 (T011–T014) → US2
 The MVP is Phases 1–3: hard bounces suppress their address automatically, and every message is
 handled exactly once. Then opt-outs (US2), the lead view (US3), and the CLI and dashboard entry
 points (US4). Stop after each phase and run `uv run pytest`.
+
+## Phase 8: Convergence
+
+- [X] T029 Make `run_summary` in `src/friction/inbox/service.py` rebuild `already_suppressed` the same way `check_inbox` counts it live: store the not-created candidates (or the count) on the row, or recompute from `parse`-equivalent data, so a bounce naming several emailed recipients, or one matched by reference whose failed address differs from the send's recipient, shows the same counts on `/inbox?run=` as on the CLI; add a test per FR-011 (partial)
+- [X] T030 In `check_inbox`, record any unexpected exception raised while handling messages (not only `MailboxError`) as a failed run with a scrubbed error and `finished_at`, then re-raise, so no `inbox` run stays unfinished; add a test per FR-010 (partial)

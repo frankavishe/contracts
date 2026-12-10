@@ -4,10 +4,20 @@ import pytest
 from sqlmodel import Session, select
 
 from friction.models import Audit, ContactEmail, OutreachMessage, Suppression
-from friction.outreach.suppression import (NO_URL, NO_WWW, add_suppression, best_sendable_email,
-                                           domain_warning, find_suppression, list_suppressions,
-                                           normalize_value, recipient_prefill, remove_by_id,
-                                           remove_suppression, suppression_map)
+from friction.outreach.suppression import (
+    NO_URL,
+    NO_WWW,
+    add_suppression,
+    best_sendable_email,
+    domain_warning,
+    find_suppression,
+    list_suppressions,
+    normalize_value,
+    recipient_prefill,
+    remove_by_id,
+    remove_suppression,
+    suppression_map,
+)
 
 from .test_scoring import seed
 

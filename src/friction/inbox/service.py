@@ -105,7 +105,8 @@ def _was_sent_to(session: Session, address: str) -> bool:
 # --- suppressing (R8) ------------------------------------------------------------------------
 
 def _suppress(session: Session, row: InboxMessage, match: OutreachMessage, parsed: Parsed,
-              summary: InboxSummary) -> list[str]:
+              summary: InboxSummary) -> tuple[list[str], int]:
+    """Suppress the message's targets; returns (new entry values, count already suppressed)."""
     when = f"{row.received_at:%Y-%m-%d}"
     if parsed.kind == "bounce":
         targets = [(address, f"bounce {status}, inbox message {when}")
@@ -116,9 +117,9 @@ def _suppress(session: Session, row: InboxMessage, match: OutreachMessage, parse
         if match.recipient.lower() != (parsed.sender or ""):
             targets.append((match.recipient, note))
     else:
-        return []
+        return [], 0
     reason = _REASON[parsed.kind]
-    added = []
+    added, already = [], 0
     for address, note in targets:
         try:
             entry, created = add_suppression(session, address, reason, note=note,
@@ -129,8 +130,9 @@ def _suppress(session: Session, row: InboxMessage, match: OutreachMessage, parse
             added.append(entry.value)
             summary.suppressed.append((entry.value, reason, match.company_id))
         else:
-            summary.already_suppressed += 1
-    return added
+            already += 1
+    summary.already_suppressed += already
+    return added, already
 
 
 # --- the check (R6, R7) ----------------------------------------------------------------------
@@ -170,9 +172,9 @@ def _handle(session: Session, run_id: int, raw: bytes, summary: InboxSummary) ->
         session.commit()
         summary.unmatched += 1
         return
-    added = _suppress(session, row, match, parsed, summary)  # commits the row with it
-    if added:
-        row.suppressed = added
+    added, already = _suppress(session, row, match, parsed, summary)  # commits the row with it
+    if added or already:
+        row.suppressed, row.already_suppressed = added, already
         session.add(row)
     session.commit()
     setattr(summary, parsed.kind, getattr(summary, parsed.kind) + 1)
@@ -203,12 +205,17 @@ def check_inbox(engine: Engine, mailbox: Mailbox, settings: Settings, since: dat
         session.refresh(run)
         run_id = run.id
         summary = InboxSummary(run_id=run_id)
+        unexpected = None
         try:
             for raw in mailbox.messages(since, limit):
                 summary.read += 1
                 _handle(session, run_id, raw, summary)
         except MailboxError as exc:
             summary.error = scrub_imap(str(exc), settings)
+        except Exception as exc:  # noqa: BLE001  (recorded on the run, then re-raised)
+            session.rollback()
+            unexpected = exc
+            summary.error = scrub_imap(f"{type(exc).__name__}: {exc}", settings)
         run = session.get(Run, run_id)
         run.found, run.new = summary.read, summary.matched
         run.skipped, run.updated = summary.already_processed, len(summary.suppressed)
@@ -217,6 +224,8 @@ def check_inbox(engine: Engine, mailbox: Mailbox, settings: Settings, since: dat
         run.finished_at = utcnow()
         session.add(run)
         session.commit()
+        if unexpected is not None:
+            raise unexpected
         return summary
 
 
@@ -237,11 +246,7 @@ def run_summary(session: Session, run_id: int) -> InboxSummary | None:
         if row.kind not in _REASON:
             continue
         summary.suppressed += [(v, _REASON[row.kind], row.company_id) for v in row.suppressed]
-        candidates = {row.sender} if row.kind == "opt_out" and row.sender else set()
-        sent = session.get(OutreachMessage, row.outreach_message_id)
-        if sent is not None:
-            candidates.add(sent.recipient.lower())
-        summary.already_suppressed += len(candidates - set(row.suppressed))
+        summary.already_suppressed += row.already_suppressed
     return summary
 
 

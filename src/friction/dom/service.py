@@ -11,7 +11,13 @@ from sqlmodel import Session, col, func, select
 
 from friction.audit.robots import RobotsChecker
 from friction.audit.signals import sync_signals
-from friction.dom.detectors import DOM_CODES, booking_provider, detect_dom, detect_stack, has_whatsapp
+from friction.dom.detectors import (
+    DOM_CODES,
+    booking_provider,
+    detect_dom,
+    detect_stack,
+    has_whatsapp,
+)
 from friction.dom.render import RenderedPage, Renderer, RenderError
 from friction.models import Audit, Company, DomAudit, Run, utcnow
 from friction.net import Pacer

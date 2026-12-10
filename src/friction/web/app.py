@@ -13,17 +13,47 @@ from sqlmodel import Session, col, select
 from friction.audit.emails import found_emails
 from friction.config import Settings, get_settings
 from friction.inbox.mailbox import ImapMailbox, Mailbox, imap_problems
-from friction.inbox.service import (NOTHING_SENT, InboxError, check_inbox, lead_inbox,
-                                    recent_inbox, reply_received, run_summary, summary_lines)
+from friction.inbox.service import (
+    NOTHING_SENT,
+    InboxError,
+    check_inbox,
+    lead_inbox,
+    recent_inbox,
+    reply_received,
+    run_summary,
+    summary_lines,
+)
 from friction.models import Company, DomAudit, LeadScore, Signal, utcnow
 from friction.outreach.sender import Sender, SmtpSender, smtp_problems
-from friction.outreach.service import (SendRefused, block_reason, default_subject, history,
-                                       last_recipient, mark_replied, prepare, send_outreach)
-from friction.outreach.suppression import (REASONS, add_suppression, domain_warning,
-                                           list_suppressions, recipient_prefill, remove_by_id,
-                                           suppression_map)
-from friction.review.service import (STATUSES, effective_draft, get_review, get_reviews,
-                                     save_draft, scored_signals, set_review, status_of)
+from friction.outreach.service import (
+    SendRefused,
+    block_reason,
+    default_subject,
+    history,
+    last_recipient,
+    mark_replied,
+    prepare,
+    send_outreach,
+)
+from friction.outreach.suppression import (
+    REASONS,
+    add_suppression,
+    domain_warning,
+    list_suppressions,
+    recipient_prefill,
+    remove_by_id,
+    suppression_map,
+)
+from friction.review.service import (
+    STATUSES,
+    effective_draft,
+    get_review,
+    get_reviews,
+    save_draft,
+    scored_signals,
+    set_review,
+    status_of,
+)
 from friction.scoring.drafts import outreach_draft
 from friction.scoring.export import export_csv_bytes
 from friction.scoring.service import CLOSED, ranked_leads, run_scoring

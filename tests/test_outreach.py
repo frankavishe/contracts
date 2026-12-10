@@ -8,9 +8,20 @@ from sqlmodel import Session, select
 
 from friction.models import Company, LeadReview, OutreachMessage, Run, utcnow
 from friction.outreach.sender import scrub, smtp_problems
-from friction.outreach.service import (OPT_OUT, SendRefused, already_sent, build_message,
-                                       compose_body, default_subject, history, last_recipient,
-                                       mark_replied, prepare, send_outreach, sent_today)
+from friction.outreach.service import (
+    OPT_OUT,
+    SendRefused,
+    already_sent,
+    build_message,
+    compose_body,
+    default_subject,
+    history,
+    last_recipient,
+    mark_replied,
+    prepare,
+    send_outreach,
+    sent_today,
+)
 from friction.review.service import save_draft, set_review
 from friction.scoring.service import run_scoring
 

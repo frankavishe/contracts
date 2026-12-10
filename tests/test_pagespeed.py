@@ -2,6 +2,7 @@ import httpx
 import pytest
 
 from friction.audit.pagespeed import PageSpeedClient, PageSpeedError
+
 from .conftest import load_fixture
 
 
