@@ -1,4 +1,8 @@
-"""Local review dashboard (contracts/http.md). Server-rendered; makes no outbound requests."""
+"""Local review dashboard (contracts/http.md). Server-rendered.
+
+It makes outbound requests only when you ask: a confirmed email, an inbox check, or a pipeline
+button on /pipeline (Google Places, PageSpeed and the leads' own websites).
+"""
 
 from pathlib import Path
 from typing import Annotated
@@ -10,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, col, select
 
+from friction import pipeline
 from friction.audit.emails import found_emails
 from friction.config import Settings, get_settings
 from friction.inbox.mailbox import ImapMailbox, Mailbox, imap_problems
@@ -23,7 +28,7 @@ from friction.inbox.service import (
     run_summary,
     summary_lines,
 )
-from friction.models import Company, DomAudit, LeadScore, Signal, utcnow
+from friction.models import Company, DomAudit, LeadScore, Run, Signal, utcnow
 from friction.outreach.sender import Sender, SmtpSender, smtp_problems
 from friction.outreach.service import (
     SendRefused,
@@ -56,9 +61,15 @@ from friction.review.service import (
 )
 from friction.scoring.drafts import outreach_draft
 from friction.scoring.export import export_csv_bytes
-from friction.scoring.service import CLOSED, ranked_leads, run_scoring
+from friction.scoring.service import CLOSED, ranked_leads, run_scoring, search_options
+from friction.web.jobs import JobRunner
 
 TEMPLATES = Path(__file__).parent / "templates"
+PIPELINE_ACTIONS = ("all", "discover", "audit", "dom-audit", "score")
+DISCOVER_MAX = 60
+STAGE_MAX = 200
+DOM_BATCH = 10  # the conversion audit runs Chromium in this process: keep batches small
+RECENT_RUNS = 15
 
 
 def is_web_url(value: str) -> bool:
@@ -74,8 +85,10 @@ def same_origin(request: Request) -> None:
 
 
 def create_app(engine: Engine, settings: Settings | None = None,
-               sender: Sender | None = None, mailbox: Mailbox | None = None) -> FastAPI:
+               sender: Sender | None = None, mailbox: Mailbox | None = None,
+               stages=pipeline, runner: JobRunner | None = None) -> FastAPI:
     settings = settings or get_settings()
+    runner = runner or JobRunner()
     sender = sender or SmtpSender(settings)
     screenshot_root = Path(settings.screenshot_dir).resolve()
     templates = Jinja2Templates(directory=TEMPLATES)
@@ -103,20 +116,20 @@ def create_app(engine: Engine, settings: Settings | None = None,
     @app.get("/")
     def leads(request: Request, db: Db,
               min_score: Annotated[int, Query(ge=1)] = 1,
-              code: str = "", status: str = "",
+              code: str = "", status: str = "", search: str = "",
               limit: Annotated[int, Query(ge=1)] = 100):
         if status and status not in STATUSES:
             raise HTTPException(status_code=422, detail=f"unknown status {status!r}")
         rows = ranked_leads(db, min_score=min_score, limit=limit, code=code or None,
-                            statuses=[status] if status else None)
+                            statuses=[status] if status else None, search=search or None)
         reviews = get_reviews(db, (r.company.id for r in rows))
         codes = sorted(db.exec(select(Signal.code).distinct()).all())
         export_url = "/export.csv?" + urlencode({"min_score": min_score})
         return render(request, "leads.html", leads=rows,
                       statuses={cid: r.status for cid, r in reviews.items()},
-                      codes=codes, export_url=export_url,
+                      codes=codes, export_url=export_url, searches=search_options(db),
                       filters={"min_score": min_score, "code": code, "status": status,
-                               "limit": limit})
+                               "search": search.lower(), "limit": limit})
 
     def refused(request: Request, company_id: int, exc: SendRefused):
         return render(request, "send_error.html", status_code=exc.http_status,
@@ -282,6 +295,80 @@ def create_app(engine: Engine, settings: Settings | None = None,
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         return redirect(f"/leads/{company_id}")
+
+    def pipeline_page(request: Request, db: Session, status_code: int = 200,
+                      error: str | None = None, form: dict | None = None):
+        runs = db.exec(select(Run).order_by(col(Run.id).desc()).limit(RECENT_RUNS)).all()
+        missing = []
+        if not pipeline.places_key(settings):
+            missing.append("GOOGLE_PLACES_API_KEY (needed to find new businesses)")
+        if not pipeline.pagespeed_key(settings):
+            missing.append("PAGESPEED_API_KEY (optional: the slow_mobile check is skipped)")
+        return render(request, "pipeline.html", status_code=status_code, job=runner.job,
+                      busy=runner.busy, runs=runs, error=error, missing=missing,
+                      backlog=stages.backlog(db, settings), stage_max=STAGE_MAX,
+                      dom_batch=DOM_BATCH,
+                      form=form or {"keyword": "", "location": "Dar es Salaam", "limit": 20,
+                                    "audit_limit": 20, "force": False})
+
+    @app.get("/pipeline")
+    def pipeline_view(request: Request, db: Db):
+        return pipeline_page(request, db)
+
+    @app.post("/pipeline/run", dependencies=guarded)
+    def pipeline_run(request: Request, db: Db, action: Annotated[str, Form()] = "",
+                     keyword: Annotated[str, Form()] = "",
+                     location: Annotated[str, Form()] = "",
+                     limit: Annotated[str, Form()] = "20",
+                     audit_limit: Annotated[str, Form()] = "20",
+                     force: Annotated[str, Form()] = ""):
+        keyword, location = keyword.strip(), location.strip()
+        form = {"keyword": keyword, "location": location, "limit": limit,
+                "audit_limit": audit_limit, "force": force == "1"}
+
+        def bad(message: str):
+            return pipeline_page(request, db, status_code=400, error=message, form=form)
+
+        if action not in PIPELINE_ACTIONS:
+            return bad(f"Unknown action {action!r}.")
+        try:
+            n_discover, n_stage = int(limit), int(audit_limit)
+        except ValueError:
+            return bad("Limits must be whole numbers.")
+        if not 1 <= n_discover <= DISCOVER_MAX:
+            return bad(f"Businesses to find must be between 1 and {DISCOVER_MAX}.")
+        if not 1 <= n_stage <= STAGE_MAX:
+            return bad(f"Leads per stage must be between 1 and {STAGE_MAX}.")
+        if action in ("all", "discover") and not (keyword and location):
+            return bad("Enter a business category and a location.")
+        do_force = form["force"]
+
+        all_steps = {
+            "discover": (f"Discover '{keyword}' in {location} (up to {n_discover})",
+                         lambda ctx: stages.discover(
+                             engine, settings, keyword, location, limit=n_discover,
+                             progress=ctx.progress, should_stop=ctx.should_stop)),
+            "audit": (f"Audit websites (up to {n_stage} leads)",
+                      lambda ctx: stages.audit(
+                          engine, settings, limit=n_stage, force=do_force,
+                          progress=ctx.progress, should_stop=ctx.should_stop)),
+            "dom-audit": (f"Conversion audit in a browser (up to {n_stage} leads)",
+                          lambda ctx: stages.dom_audit(
+                              engine, settings, limit=n_stage, force=do_force,
+                              progress=ctx.progress, should_stop=ctx.should_stop)),
+            "score": ("Score leads", lambda ctx: stages.score(engine)),
+        }
+        order = ["discover", "audit", "dom-audit", "score"] if action == "all" else [action]
+        name = "Find new leads" if action == "all" else all_steps[action][0]
+        if not runner.start(name, [all_steps[a] for a in order]):
+            return pipeline_page(request, db, status_code=409, form=form,
+                                 error="A job is already running. Wait for it to finish.")
+        return redirect("/pipeline")
+
+    @app.post("/pipeline/stop", dependencies=guarded)
+    def pipeline_stop():
+        runner.stop()
+        return redirect("/pipeline")
 
     @app.post("/score", dependencies=guarded)
     def score():

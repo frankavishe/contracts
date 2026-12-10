@@ -3,7 +3,7 @@ from sqlmodel import Session, select
 from typer.testing import CliRunner
 
 from friction import cli
-from friction.discovery.places import Page, PlaceResult
+from friction.discovery.places import Page, PlaceResult, PlacesClient
 
 runner = CliRunner()
 
@@ -36,7 +36,7 @@ def test_discover_then_leads(monkeypatch, tmp_path):
                         business_status="CLOSED_PERMANENTLY"),
         ], invalid=1)
 
-    monkeypatch.setattr(cli.PlacesClient, "iter_pages", fake_iter_pages)
+    monkeypatch.setattr(PlacesClient, "iter_pages", fake_iter_pages)
     result = runner.invoke(cli.app, ["discover", "clinic", "-l", "Dar es Salaam", "-n", "5"])
     assert result.exit_code == 0, result.output
     assert "found=3 new=3 updated=0 skipped=1" in result.output
@@ -264,6 +264,25 @@ def test_dashboard_runs_uvicorn_on_localhost(monkeypatch, tmp_path):
     assert "only when you confirm" in result.output and "Warning" not in result.output
     [(served, kw)] = calls
     assert isinstance(served, FastAPI) and kw == {"host": "127.0.0.1", "port": 8000}
+
+
+def test_dashboard_marks_unfinished_runs_interrupted(monkeypatch, tmp_path):
+    import uvicorn
+    from sqlmodel import Session
+
+    from friction.db import init_db, make_engine
+    from friction.models import Run
+
+    _env(monkeypatch, tmp_path)
+    engine = make_engine(str(tmp_path / "cli.db"))
+    init_db(engine)
+    with Session(engine) as s:
+        s.add(Run(stage="dom-audit", status="running"))
+        s.commit()
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    result = runner.invoke(cli.app, ["dashboard"])
+    assert "Marked 1 unfinished run(s) as interrupted." in result.output
+    assert "Marked" not in runner.invoke(cli.app, ["dashboard"]).output
 
 
 def test_dashboard_warns_on_public_host(monkeypatch, tmp_path):

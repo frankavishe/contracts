@@ -8,6 +8,7 @@ from sqlmodel import Session, select
 
 from friction.discovery.places import Page
 from friction.models import Company, Run, utcnow
+from friction.progress import Progress, ShouldStop
 
 
 def upsert_company(session: Session, result, source_query: str) -> bool:
@@ -24,16 +25,27 @@ def upsert_company(session: Session, result, source_query: str) -> bool:
     return True
 
 
-def run_discovery(engine: Engine, pages: Iterable[Page], *, keyword: str, location: str) -> Run:
-    """Consume pages, upserting each one in its own commit. Failure keeps saved pages."""
+def run_discovery(engine: Engine, pages: Iterable[Page], *, keyword: str, location: str,
+                  expected: int = 0, progress: Progress | None = None,
+                  should_stop: ShouldStop | None = None) -> Run:
+    """Consume pages, upserting each one in its own commit. Failure keeps saved pages.
+
+    `progress(found, expected)` is called after each page; `should_stop()` before each one.
+    """
     with Session(engine) as session:
         run = Run(stage="discover", query=keyword, location=location)
         session.add(run)
         session.commit()
         session.refresh(run)
         source_query = f"{keyword} in {location}"
+        stopped = False
         try:
+            if progress is not None:
+                progress(0, expected)
             for page in pages:
+                if should_stop is not None and should_stop():
+                    stopped = True
+                    break
                 for result in page.results:
                     if upsert_company(session, result, source_query):
                         run.new += 1
@@ -43,7 +55,9 @@ def run_discovery(engine: Engine, pages: Iterable[Page], *, keyword: str, locati
                 run.skipped += page.invalid
                 session.add(run)
                 session.commit()
-            run.status = "success"
+                if progress is not None:
+                    progress(run.found, expected)
+            run.status = "stopped" if stopped else "success"
         except Exception as exc:  # recorded, then re-raised for the CLI
             session.rollback()
             run.status = "failed"

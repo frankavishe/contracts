@@ -213,6 +213,30 @@ The intake reads the outreach mailbox and records what came back. It runs only w
 - The dashboard's `/inbox` page ("Inbox" in the header) has the "Check inbox" button, the summary
   of the last check and the newest 100 matched messages with links to their leads.
 
+## Usage (dashboard pipeline — find leads with buttons)
+Open "Find leads" in the dashboard header (`/pipeline`) to run the pipeline without the CLI:
+
+- **Find new leads**: enter a business category (`clinic`, `dentist`, `spa`, …), a location and how
+  many businesses to find (1–60). It runs discover → audit → conversion audit → score in a row.
+- **Run one stage**: Discover, Audit websites, Conversion audit or Score on their own. "Leads per
+  stage" (1–200) limits the audits; tick "Re-check recently audited leads" for `--force`.
+- Stages run in the background, one job at a time. The page refreshes every 3 seconds while a job
+  runs and shows progress ("4 of 20") and each step's result line, the same as the CLI prints. A
+  failed step stops the job and shows its error. **Stop** ends the job after the current lead (or
+  results page): work done so far is kept and the run is marked `stopped`.
+- **What's left** counts the leads due for a website audit and the reachable sites due for the
+  conversion audit, each with a button to process them. The conversion audit runs a browser inside
+  the dashboard, so it goes in batches of 10.
+- The last 15 runs are listed below (as in `friction runs`). When the dashboard starts it marks
+  runs still `running` from a closed program (Ctrl+C, a crash) as `interrupted`.
+- The Leads page has a **Search** filter: the discovery search that found each lead, such as
+  `dentist in dar es salaam`, ignoring letter case.
+- Discovery needs `GOOGLE_PLACES_API_KEY`; the `slow_mobile` check needs `PAGESPEED_API_KEY`; the
+  conversion audit needs Chromium (`uv run playwright install chromium`). The page names any
+  missing key.
+- The dashboard makes these outbound requests (Google Places, PageSpeed, the leads' websites) only
+  when you press a button. Nothing is emailed. The CLI commands work as before.
+
 ## Phases
 1. `001-discovery`: Google Places discovery into SQLite ✅
 2. `002-audit`: website, SSL, mobile speed and contact checks ✅

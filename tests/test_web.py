@@ -250,3 +250,22 @@ def test_download_limit_and_min_score(client, leads):
     assert [x["name"] for x in read_csv(client.get("/export.csv?min_score=6").content)] == \
         ["Slow", "Booking"]
     assert client.get("/export.csv?limit=0").status_code == 422
+
+
+def test_search_filter_merges_case(engine, client):
+    from friction.models import Company
+
+    ids = {n: seed(engine, n, [("slow_mobile", 8)]) for n in ("Clinic1", "Clinic2", "Spa")}
+    with Session(engine) as s:
+        for name, query in (("Clinic1", "clinic in Dar es Salaam"),
+                            ("Clinic2", "clinic in Dar es salaam"), ("Spa", "spa in Arusha")):
+            c = s.get(Company, ids[name])
+            c.source_query = query
+            s.add(c)
+        s.commit()
+    run_scoring(engine)
+    page = client.get("/").text
+    assert "clinic in dar es salaam (2)" in page and "spa in arusha (1)" in page
+    page = client.get("/", params={"search": "Clinic in Dar es Salaam"}).text
+    assert "Clinic1" in page and "Clinic2" in page and ">Spa<" not in page
+    assert '<option value="clinic in dar es salaam" selected>' in page

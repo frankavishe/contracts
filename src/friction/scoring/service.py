@@ -82,7 +82,8 @@ class RankedLead:
 
 def _ranked_query(min_score: int, *, code: str | None = None,
                   statuses: Collection[str] | None = None,
-                  exclude_statuses: Collection[str] | None = None):
+                  exclude_statuses: Collection[str] | None = None,
+                  search: str | None = None):
     """Ranking (research R7 of 004) with the optional filters of 005 research R3."""
     stmt = (select(LeadScore, Company).join(Company)
             .where(LeadScore.score >= min_score, _open_company()))
@@ -93,11 +94,22 @@ def _ranked_query(min_score: int, *, code: str | None = None,
             stmt = stmt.where(status.in_(list(statuses)))
         if exclude_statuses is not None:
             stmt = stmt.where(status.not_in(list(exclude_statuses)))
+    if search is not None:
+        stmt = stmt.where(func.lower(Company.source_query) == search.lower())
     if code is not None:
         stmt = stmt.where(exists().where(col(Signal.company_id) == col(Company.id),
                                          col(Signal.code) == code))
     return stmt.order_by(col(LeadScore.score).desc(), col(Company.review_count).desc(),
                          col(Company.id))
+
+
+def search_options(session: Session) -> list[tuple[str, int]]:
+    """Discovery searches that found scored open leads, case-insensitive: (search, leads)."""
+    key = func.lower(Company.source_query)
+    stmt = (select(key, func.count()).select_from(LeadScore).join(Company)
+            .where(LeadScore.score >= 1, _open_company(), col(Company.source_query).is_not(None))
+            .group_by(key).order_by(func.count().desc(), key))
+    return [(k, n) for k, n in session.exec(stmt).all()]
 
 
 def count_leads(session: Session, *, min_score: int = 1, **filters) -> int:
@@ -106,14 +118,15 @@ def count_leads(session: Session, *, min_score: int = 1, **filters) -> int:
 
 def ranked_leads(session: Session, *, min_score: int = 1, limit: int | None = None,
                  code: str | None = None, statuses: Collection[str] | None = None,
-                 exclude_statuses: Collection[str] | None = None) -> list[RankedLead]:
+                 exclude_statuses: Collection[str] | None = None,
+                 search: str | None = None) -> list[RankedLead]:
     """Scored open companies, best first (research R7), with their contributing signals.
 
     `code` keeps companies with a stored signal of that code; `statuses`/`exclude_statuses`
     filter on the review status, where a company without a review counts as "new".
     """
     stmt = _ranked_query(min_score, code=code, statuses=statuses,
-                         exclude_statuses=exclude_statuses)
+                         exclude_statuses=exclude_statuses, search=search)
     if limit is not None:
         stmt = stmt.limit(limit)
     rows = session.exec(stmt).all()

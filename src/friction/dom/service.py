@@ -21,6 +21,7 @@ from friction.dom.detectors import (
 from friction.dom.render import RenderedPage, Renderer, RenderError
 from friction.models import Audit, Company, DomAudit, Run, utcnow
 from friction.net import Pacer
+from friction.progress import Progress, ShouldStop
 
 BLOCKED = "blocked by robots.txt"
 
@@ -62,7 +63,7 @@ class DomAuditor:
         return DomOutcome(url, page, detect_stack(page), booking_provider(page), has_whatsapp(page))
 
 
-def select_dom_companies(session: Session, *, limit: int, company_id: int | None = None,
+def select_dom_companies(session: Session, *, limit: int | None, company_id: int | None = None,
                          force: bool = False, stale_days: int = 7) -> list[tuple[Company, Audit]]:
     """Companies whose latest basic audit reached the home page (status < 400), with that audit."""
     latest = (select(Audit.company_id, func.max(Audit.audited_at).label("ts"))
@@ -87,7 +88,8 @@ def select_dom_companies(session: Session, *, limit: int, company_id: int | None
 
 def run_dom_audit(engine: Engine, auditor: DomAuditor, *, limit: int = 10,
                   company_id: int | None = None, force: bool = False,
-                  stale_days: int = 7) -> Run:
+                  stale_days: int = 7, progress: Progress | None = None,
+                  should_stop: ShouldStop | None = None) -> Run:
     """Check eligible companies, one commit per company. One company's error does not fail the run."""
     with Session(engine) as session:
         query = f"company #{company_id}" if company_id is not None else f"limit={limit}"
@@ -97,9 +99,15 @@ def run_dom_audit(engine: Engine, auditor: DomAuditor, *, limit: int = 10,
         session.refresh(run)
         notes: list[str] = []
         try:
-            for company, basic in select_dom_companies(session, limit=limit,
-                                                       company_id=company_id, force=force,
-                                                       stale_days=stale_days):
+            due = select_dom_companies(session, limit=limit, company_id=company_id,
+                                       force=force, stale_days=stale_days)
+            total, stopped = len(due), False
+            if progress is not None:
+                progress(0, total)
+            for done, (company, basic) in enumerate(due, start=1):
+                if should_stop is not None and should_stop():
+                    stopped = True
+                    break
                 cid = company.id
                 try:
                     out = auditor.check(company, basic)
@@ -131,7 +139,9 @@ def run_dom_audit(engine: Engine, auditor: DomAuditor, *, limit: int = 10,
                     session.rollback()
                     run.skipped += 1
                     notes.append(f"#{cid}: {type(exc).__name__}: {exc}")
-            run.status = "success"
+                if progress is not None:
+                    progress(done, total)
+            run.status = "stopped" if stopped else "success"
         except Exception as exc:
             session.rollback()
             run.status = "failed"

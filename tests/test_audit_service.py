@@ -166,3 +166,12 @@ def test_pagespeed_failure_keeps_slow_mobile_and_is_noted(engine):
     # without a PageSpeed client the existing signal is kept too
     run_audit(engine, make_auditor(web, pagespeed=False), force=True)
     assert signals(engine) == [("B", "slow_mobile")]
+
+
+def test_progress_and_stop(engine):
+    add(engine, A=None, B=None, C=None)
+    calls = []
+    run = run_audit(engine, make_auditor(FakeWeb({})), progress=lambda d, t: calls.append((d, t)),
+                    should_stop=lambda: len(calls) >= 2)
+    assert calls == [(0, 3), (1, 3)]
+    assert run.status == "stopped" and run.found == 1 and run.finished_at is not None

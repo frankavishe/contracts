@@ -2,25 +2,21 @@
 
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from sqlmodel import Session, col, func, select
 
-from friction.audit.emails import count_run_emails, found_emails
-from friction.audit.pagespeed import PageSpeedClient
-from friction.audit.robots import RobotsChecker
-from friction.audit.service import Auditor, run_audit
+from friction import pipeline
+from friction.audit.emails import found_emails
 from friction.config import get_settings
 from friction.db import init_db, make_engine
-from friction.discovery.places import MAX_RESULTS, PlacesClient, PlacesError
-from friction.discovery.service import run_discovery
-from friction.dom.render import BrowserMissing
-from friction.dom.service import DomAuditor, run_dom_audit
+from friction.discovery.places import MAX_RESULTS
 from friction.models import Company, ContactEmail, DomAudit, Run, Signal, utcnow
-from friction.net import Pacer, make_client
+from friction.net import make_client
 from friction.outreach.suppression import (
     REASONS,
     add_suppression,
@@ -31,7 +27,7 @@ from friction.outreach.suppression import (
     suppression_map,
 )
 from friction.scoring.export import run_export
-from friction.scoring.service import ranked_leads, run_scoring
+from friction.scoring.service import ranked_leads
 
 app = typer.Typer(help="Friction-spotting lead scraper.", no_args_is_help=True)
 suppress_app = typer.Typer(help="Addresses and domains that must never be emailed.",
@@ -50,6 +46,18 @@ def _engine():
     return engine
 
 
+def _fail(exc: "pipeline.StageError") -> NoReturn:
+    err_console.print(f"[red]{escape(exc.message)}[/red]")
+    raise typer.Exit(exc.code)
+
+
+def _show(result: "pipeline.StageResult") -> None:
+    for line in result.lines:
+        console.print(line, markup=False)
+    for note in result.notes:
+        err_console.print(note, markup=False)
+
+
 @app.command()
 def discover(
     keyword: Annotated[str, typer.Argument(help="Business category, e.g. 'clinic'.")],
@@ -58,25 +66,12 @@ def discover(
     region: Annotated[str, typer.Option(help="Region bias (CLDR code).")] = "tz",
 ) -> None:
     """Find businesses via Google Places and store them as leads."""
-    settings = get_settings()
-    if not settings.google_places_api_key or not settings.google_places_api_key.get_secret_value():
-        err_console.print("[red]GOOGLE_PLACES_API_KEY is not set.[/red] Add it to .env "
-                          "(see .env.example).")
-        raise typer.Exit(2)
-    engine = _engine()
-    with make_client() as http:
-        client = PlacesClient(http, settings.google_places_api_key.get_secret_value(),
-                              Pacer(settings.min_interval))
-        pages = client.iter_pages(keyword, location, limit=limit, region=region or None)
-        try:
-            run = run_discovery(engine, pages, keyword=keyword, location=location)
-        except PlacesError as exc:
-            err_console.print(f"[red]Discovery failed:[/red] {exc}")
-            raise typer.Exit(1)
-    console.print(f"Run #{run.id}: found={run.found} new={run.new} "
-                  f"updated={run.updated} skipped={run.skipped}")
-    if run.found == 0:
-        console.print("No businesses matched. Try a broader keyword or location.")
+    try:
+        result = pipeline.discover(_engine(), get_settings(), keyword, location, limit=limit,
+                                   region=region, make_client=make_client)
+    except pipeline.StageError as exc:
+        _fail(exc)
+    _show(result)
 
 
 @app.command()
@@ -113,38 +108,21 @@ def audit(
 ) -> None:
     """Check company websites and record friction signals with evidence."""
     settings = get_settings()
-    key = settings.pagespeed_api_key.get_secret_value() if settings.pagespeed_api_key else ""
-    if not key and not no_pagespeed:
+    if not pipeline.pagespeed_key(settings) and not no_pagespeed:
         err_console.print("[yellow]PAGESPEED_API_KEY is not set:[/yellow] skipping the "
                           "slow_mobile check (use --no-pagespeed to silence this).")
-    engine = _engine()
-    with make_client(follow_redirects=True, timeout=20.0) as http:
-        pacer = Pacer(settings.min_interval)
-        pagespeed = (PageSpeedClient(http, key, Pacer(settings.min_interval))
-                     if key and not no_pagespeed else None)
-        auditor = Auditor(http, robots=RobotsChecker(http, pacer), pagespeed=pagespeed,
-                          pacer=pacer)
-        try:
-            run = run_audit(engine, auditor, limit=limit, company_id=company, force=force,
-                            stale_days=settings.audit_stale_days)
-        except Exception as exc:  # noqa: BLE001  (report any failure, exit cleanly)
-            err_console.print(f"[red]Audit failed:[/red] {exc}")
-            raise typer.Exit(1)
-    with Session(engine) as session:
-        n_emails = count_run_emails(session, run.id)
-    console.print(f"Run #{run.id}: audited={run.found} signals={run.new + run.updated} "
-                  f"new={run.new} emails={n_emails} skipped={run.skipped}")
-    if run.found == 0 and run.skipped == 0:
-        console.print("Nothing to audit. All leads were audited recently (use --force).")
-    if run.error:
-        err_console.print(f"Notes: {run.error}")
+    try:
+        result = pipeline.audit(_engine(), settings, limit=limit, company_id=company,
+                                force=force, pagespeed=not no_pagespeed,
+                                make_client=make_client)
+    except pipeline.StageError as exc:
+        _fail(exc)
+    _show(result)
 
 
 def _make_renderer(timeout: float):
     """A context manager yielding a Renderer. Tests monkeypatch this (no browser in tests)."""
-    from friction.dom.playwright_renderer import PlaywrightRenderer
-
-    return PlaywrightRenderer(timeout)
+    return pipeline.default_make_renderer(timeout)
 
 
 @app.command("dom-audit")
@@ -156,30 +134,13 @@ def dom_audit(
         "--timeout", min=1, help="Page load timeout in seconds.")] = None,
 ) -> None:
     """Render home pages in a headless browser and record booking/WhatsApp signals."""
-    settings = get_settings()
-    engine = _engine()
-    with make_client(follow_redirects=True, timeout=20.0) as http:
-        pacer = Pacer(settings.min_interval)
-        try:
-            with _make_renderer(timeout or settings.dom_timeout) as renderer:
-                auditor = DomAuditor(renderer, robots=RobotsChecker(http, pacer), pacer=pacer,
-                                     screenshot_dir=settings.screenshot_dir)
-                try:
-                    run = run_dom_audit(engine, auditor, limit=limit, company_id=company,
-                                        force=force, stale_days=settings.dom_stale_days)
-                except Exception as exc:  # noqa: BLE001  (report any failure, exit cleanly)
-                    err_console.print(f"[red]DOM audit failed:[/red] {exc}")
-                    raise typer.Exit(1)
-        except BrowserMissing:
-            err_console.print("[red]Chromium is not installed.[/red] "
-                              "Run: uv run playwright install chromium")
-            raise typer.Exit(1)
-    console.print(f"Run #{run.id}: checked={run.found} signals={run.new + run.updated} "
-                  f"new={run.new} skipped={run.skipped}")
-    if run.found == 0 and run.skipped == 0:
-        console.print("Nothing to check. Run 'friction audit' first, or use --force.")
-    if run.error:
-        err_console.print(f"Notes: {run.error}")
+    try:
+        result = pipeline.dom_audit(_engine(), get_settings(), limit=limit, company_id=company,
+                                    force=force, timeout=timeout, make_client=make_client,
+                                    make_renderer=_make_renderer)
+    except pipeline.StageError as exc:
+        _fail(exc)
+    _show(result)
 
 
 @app.command("dom-audits")
@@ -267,11 +228,10 @@ def score(
 ) -> None:
     """Score leads from their stored signals (sum of severities)."""
     try:
-        run = run_scoring(_engine(), company_id=company)
-    except Exception as exc:  # noqa: BLE001  (report any failure, exit cleanly)
-        err_console.print(f"[red]Scoring failed:[/red] {exc}")
-        raise typer.Exit(1)
-    console.print(f"Run #{run.id}: scored={run.found} leads={run.new} changed={run.updated}")
+        result = pipeline.score(_engine(), company_id=company)
+    except pipeline.StageError as exc:
+        _fail(exc)
+    _show(result)
 
 
 @app.command()
@@ -461,7 +421,10 @@ def dashboard(
         err_console.print(f"[yellow]Warning:[/yellow] {host} is not a local address. The "
                           "dashboard has no login: anyone who can reach it can see and edit "
                           "your leads.")
-    uvicorn.run(create_app(_engine()), host=host, port=port)
+    engine = _engine()
+    if n := pipeline.mark_interrupted(engine):
+        console.print(f"Marked {n} unfinished run(s) as interrupted.")
+    uvicorn.run(create_app(engine), host=host, port=port)
 
 
 @app.command()

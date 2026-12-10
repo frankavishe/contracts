@@ -25,6 +25,7 @@ from friction.audit.robots import RobotsChecker
 from friction.audit.signals import sync_signals
 from friction.models import Audit, Company, Run, utcnow
 from friction.net import request_with_retry
+from friction.progress import Progress, ShouldStop
 
 MAX_CONTACT_HOPS = 3  # same-site redirects followed for the contact page
 
@@ -117,7 +118,7 @@ class Auditor:
                 url, None)
 
 
-def select_companies(session: Session, *, limit: int, company_id: int | None = None,
+def select_companies(session: Session, *, limit: int | None, company_id: int | None = None,
                      force: bool = False, stale_days: int = 7) -> list[Company]:
     """Companies due for an audit: not permanently closed and not audited recently."""
     stmt = select(Company).where((Company.business_status != "CLOSED_PERMANENTLY")
@@ -134,7 +135,8 @@ def select_companies(session: Session, *, limit: int, company_id: int | None = N
 
 def run_audit(engine: Engine, auditor: Auditor, *, limit: int = 20,
               company_id: int | None = None, force: bool = False,
-              stale_days: int = 7) -> Run:
+              stale_days: int = 7, progress: Progress | None = None,
+              should_stop: ShouldStop | None = None) -> Run:
     """Audit due companies, one commit per company. One company's error does not fail the run."""
     with Session(engine) as session:
         query = f"company #{company_id}" if company_id is not None else f"limit={limit}"
@@ -146,7 +148,13 @@ def run_audit(engine: Engine, auditor: Auditor, *, limit: int = 20,
         try:
             companies = select_companies(session, limit=limit, company_id=company_id,
                                          force=force, stale_days=stale_days)
-            for company in companies:
+            total, stopped = len(companies), False
+            if progress is not None:
+                progress(0, total)
+            for done, company in enumerate(companies, start=1):
+                if should_stop is not None and should_stop():
+                    stopped = True
+                    break
                 cid = company.id
                 try:
                     outcome = auditor.audit(company)
@@ -175,7 +183,9 @@ def run_audit(engine: Engine, auditor: Auditor, *, limit: int = 20,
                     session.rollback()
                     run.skipped += 1
                     notes.append(f"#{cid}: {type(exc).__name__}: {exc}")
-            run.status = "success"
+                if progress is not None:
+                    progress(done, total)
+            run.status = "stopped" if stopped else "success"
         except Exception as exc:
             session.rollback()
             run.status = "failed"

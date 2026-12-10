@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Find leads{% endblock %}
+{% block head %}{% if busy %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+<p><a href="/">← Leads</a></p>
+<h1>Find leads</h1>
+<p class="muted">Runs the same stages as <code>friction discover</code>, <code>audit</code>, <code>dom-audit</code> and <code>score</code>, one job at a time, in the background. Discovery calls Google Places with your key; the audits visit the leads' own websites. Nothing is emailed.</p>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if missing %}<p class="notice">Not set in <code>.env</code>: {{ missing | join("; ") }}. Restart the dashboard after changing it.</p>{% endif %}
+
+{% if job %}
+<section class="card" id="job">
+  <h2>{{ job.name }} <span class="status step-{{ job.outcome }}">{{ "stopping…" if job.running and job.stop_requested else job.outcome }}</span></h2>
+  <p class="muted">Started {{ job.started_at.strftime("%Y-%m-%d %H:%M:%S") }} UTC{% if job.finished_at %}, finished {{ job.finished_at.strftime("%H:%M:%S") }} UTC{% else %}. This page refreshes every 3 seconds.{% endif %}</p>
+  <ol>
+  {% for step in job.steps %}
+    <li><strong>{{ step.label }}</strong> <span class="status step-{{ step.status }}">{{ step.status }}</span>
+      {% if step.status == "running" and step.total is not none %}<span class="muted">{{ step.done }} of {{ step.total }}</span>{% endif %}
+      {% for line in step.lines %}<div class="muted">{{ line }}</div>{% endfor %}
+      {% if step.error %}<div class="error">{{ step.error }}</div>{% endif %}
+    </li>
+  {% endfor %}
+  </ol>
+  {% if job.running and not job.stop_requested %}
+  <form method="post" action="/pipeline/stop"><button class="secondary" type="submit">Stop</button> <span class="muted">Stops after the current lead. Work done so far is kept.</span></form>
+  {% endif %}
+  {% if not job.running and not job.failed %}<p><a class="button" href="/">See the leads</a></p>{% endif %}
+</section>
+{% endif %}
+
+<section class="card" id="backlog">
+  <h2>What's left</h2>
+  <fieldset {% if busy %}disabled{% endif %}>
+  <div class="backlog-row">
+    {% if backlog.not_audited %}
+    <form method="post" action="/pipeline/run">
+      <input type="hidden" name="action" value="audit">
+      <input type="hidden" name="audit_limit" value="{{ [backlog.not_audited, stage_max] | min }}">
+      <strong>{{ backlog.not_audited }}</strong> lead(s) need a website audit.
+      <button type="submit">Audit {{ [backlog.not_audited, stage_max] | min }}</button>
+    </form>
+    {% else %}<span class="muted">Website audits: all done.</span>{% endif %}
+  </div>
+  <div class="backlog-row">
+    {% if backlog.awaiting_dom %}
+    <form method="post" action="/pipeline/run">
+      <input type="hidden" name="action" value="dom-audit">
+      <input type="hidden" name="audit_limit" value="{{ [backlog.awaiting_dom, dom_batch] | min }}">
+      <strong>{{ backlog.awaiting_dom }}</strong> site(s) need a conversion audit.
+      <button type="submit">Check {{ [backlog.awaiting_dom, dom_batch] | min }}</button>
+      <span class="muted">In batches of {{ dom_batch }}: it runs a browser and uses a lot of memory.</span>
+    </form>
+    {% else %}<span class="muted">Conversion audits: all done.</span>{% endif %}
+  </div>
+  </fieldset>
+</section>
+
+<form method="post" action="/pipeline/run">
+<fieldset {% if busy %}disabled{% endif %}>
+  <section class="card">
+    <h2>Find new leads</h2>
+    <p class="muted">Discover businesses, audit their websites, check booking and WhatsApp in a browser, then score them.</p>
+    <div class="filters">
+      <label>Business category <input name="keyword" value="{{ form.keyword }}" placeholder="clinic, dentist, spa…"></label>
+      <label>Location <input name="location" value="{{ form.location }}"></label>
+      <label>Businesses to find (1–60) <input name="limit" type="number" min="1" max="60" value="{{ form.limit }}"></label>
+      <button type="submit" name="action" value="all">Find new leads</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Run one stage</h2>
+    <div class="filters">
+      <label>Leads per stage (1–200) <input name="audit_limit" type="number" min="1" max="200" value="{{ form.audit_limit }}"></label>
+      <label><span><input type="checkbox" name="force" value="1" {% if form.force %}checked{% endif %}> Re-check recently audited leads</span></label>
+    </div>
+    <p>
+      <button class="secondary" type="submit" name="action" value="discover">Discover</button>
+      <button class="secondary" type="submit" name="action" value="audit">Audit websites</button>
+      <button class="secondary" type="submit" name="action" value="dom-audit">Conversion audit</button>
+      <button class="secondary" type="submit" name="action" value="score">Score</button>
+    </p>
+    <p class="muted">Discover uses the category, location and number above. The audits skip leads checked in the last 7 days unless you tick the box.</p>
+  </section>
+</fieldset>
+</form>
+
+<section class="card">
+  <h2>Recent runs</h2>
+  {% if runs %}
+  <table>
+    <thead><tr><th class="num">id</th><th>stage</th><th>query</th><th>started (UTC)</th><th>status</th><th>found/new/upd</th><th>notes</th></tr></thead>
+    <tbody>
+    {% for r in runs %}
+      <tr>
+        <td class="num">{{ r.id }}</td>
+        <td>{{ r.stage }}</td>
+        <td>{{ r.query or "" }}{% if r.location %} @ {{ r.location }}{% endif %}</td>
+        <td class="muted">{{ r.started_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td><span class="status step-{{ r.status }}">{{ r.status }}</span></td>
+        <td>{{ r.found }}/{{ r.new }}/{{ r.updated }}</td>
+        <td class="muted">{{ r.error or "" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No runs yet.</p>{% endif %}
+</section>
+{% endblock %}

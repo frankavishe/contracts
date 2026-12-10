@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Leads{% endblock %} · friction</title>
+{% block head %}{% endblock %}
 <style>
   :root { --ink: #1d2433; --muted: #5f6b7a; --line: #dfe3e8; --accent: #2457c5; --bg: #f7f8fa; }
   * { box-sizing: border-box; }
@@ -24,6 +25,8 @@
   .filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-bottom: 1rem; }
   .filters label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
   .status { display: inline-block; padding: 0 .5rem; border-radius: 999px; font-size: 13px; background: #eef1f5; }
+  .step-running { background: #e3ecff; } .step-done, .step-success { background: #e2f5e9; } .step-failed { background: #fde7e7; } .step-stopped, .step-interrupted { background: #fff6e0; }
+  .backlog-row { margin: .4rem 0; }
   .status-to_contact { background: #e3ecff; } .status-contacted { background: #e2f5e9; } .status-replied { background: #d3f0f0; } .status-rejected { background: #fde7e7; }
   .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1.25rem; }
   .card h2 { margin-top: 0; font-size: 17px; }
@@ -44,6 +47,7 @@
 <header>
   <span class="brand">friction</span>
   <a href="/">Leads</a>
+  <a href="/pipeline">Find leads</a>
   <a href="/suppressions">Suppression list</a>
   <a href="/inbox">Inbox</a>
   <form class="inline" method="post" action="/score"><button class="secondary" type="submit">Re-score</button></form>

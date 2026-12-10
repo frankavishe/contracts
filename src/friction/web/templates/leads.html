@@ -9,6 +9,12 @@
       {% for c in codes %}<option value="{{ c }}"{% if c == filters.code %} selected{% endif %}>{{ c }}</option>{% endfor %}
     </select>
   </label>
+  <label>Search
+    <select name="search">
+      <option value="">any</option>
+      {% for q, n in searches %}<option value="{{ q }}"{% if q == filters.search %} selected{% endif %}>{{ q }} ({{ n }})</option>{% endfor %}
+    </select>
+  </label>
   <label>Status
     <select name="status">
       <option value="">any</option>
