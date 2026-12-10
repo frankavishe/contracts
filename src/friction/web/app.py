@@ -12,15 +12,48 @@ from sqlmodel import Session, col, select
 
 from friction.audit.emails import found_emails
 from friction.config import Settings, get_settings
+from friction.inbox.mailbox import ImapMailbox, Mailbox, imap_problems
+from friction.inbox.service import (
+    NOTHING_SENT,
+    InboxError,
+    check_inbox,
+    lead_inbox,
+    recent_inbox,
+    reply_received,
+    run_summary,
+    summary_lines,
+)
 from friction.models import Company, DomAudit, LeadScore, Signal, utcnow
 from friction.outreach.sender import Sender, SmtpSender, smtp_problems
-from friction.outreach.service import (SendRefused, block_reason, default_subject, history,
-                                       last_recipient, mark_replied, prepare, send_outreach)
-from friction.outreach.suppression import (REASONS, add_suppression, domain_warning,
-                                           list_suppressions, recipient_prefill, remove_by_id,
-                                           suppression_map)
-from friction.review.service import (STATUSES, effective_draft, get_review, get_reviews,
-                                     save_draft, scored_signals, set_review, status_of)
+from friction.outreach.service import (
+    SendRefused,
+    block_reason,
+    default_subject,
+    history,
+    last_recipient,
+    mark_replied,
+    prepare,
+    send_outreach,
+)
+from friction.outreach.suppression import (
+    REASONS,
+    add_suppression,
+    domain_warning,
+    list_suppressions,
+    recipient_prefill,
+    remove_by_id,
+    suppression_map,
+)
+from friction.review.service import (
+    STATUSES,
+    effective_draft,
+    get_review,
+    get_reviews,
+    save_draft,
+    scored_signals,
+    set_review,
+    status_of,
+)
 from friction.scoring.drafts import outreach_draft
 from friction.scoring.export import export_csv_bytes
 from friction.scoring.service import CLOSED, ranked_leads, run_scoring
@@ -41,7 +74,7 @@ def same_origin(request: Request) -> None:
 
 
 def create_app(engine: Engine, settings: Settings | None = None,
-               sender: Sender | None = None) -> FastAPI:
+               sender: Sender | None = None, mailbox: Mailbox | None = None) -> FastAPI:
     settings = settings or get_settings()
     sender = sender or SmtpSender(settings)
     screenshot_root = Path(settings.screenshot_dir).resolve()
@@ -117,7 +150,8 @@ def create_app(engine: Engine, settings: Settings | None = None,
                       recipient_prefill=recipient_prefill(db, company_id), emails=emails,
                       last_recipient=last, suppressed=suppressed,
                       messages=history(db, company_id), just_sent=bool(sent),
-                      just_failed=bool(failed))
+                      just_failed=bool(failed), inbox_items=lead_inbox(db, company_id),
+                      reply_received=reply_received(db, company_id))
 
     @app.get("/leads/{company_id}/send")
     def send_preview(request: Request, company_id: int, db: Db, to: str = "",
@@ -199,6 +233,33 @@ def create_app(engine: Engine, settings: Settings | None = None,
         if entry is None:
             return not_found(request)
         return redirect(f"/suppressions?removed={quote(entry.value)}")
+
+    def inbox_page(request: Request, db: Session, status_code: int = 200,
+                   summary=None, error: str | None = None, notice: str | None = None):
+        items = recent_inbox(db)
+        ids = {m.company_id for m in items}
+        companies = ({c.id: c for c in db.exec(select(Company)
+                                                .where(col(Company.id).in_(ids))).all()}
+                     if ids else {})
+        return render(request, "inbox.html", status_code=status_code, items=items,
+                      companies=companies, summary=summary,
+                      summary_lines=summary_lines(summary) if summary else [],
+                      error=error, notice=notice, imap_problems=imap_problems(settings))
+
+    @app.get("/inbox")
+    def inbox(request: Request, db: Db, run: int | None = None):
+        summary = run_summary(db, run) if run is not None else None
+        return inbox_page(request, db, summary=summary)
+
+    @app.post("/inbox/check", dependencies=guarded)
+    def inbox_check(request: Request, db: Db):
+        try:
+            summary = check_inbox(engine, mailbox or ImapMailbox(settings), settings)
+        except InboxError as exc:
+            return inbox_page(request, db, status_code=400, error=str(exc))
+        if summary.nothing_sent:
+            return inbox_page(request, db, notice=NOTHING_SENT)
+        return redirect(f"/inbox?run={summary.run_id}")
 
     @app.post("/leads/{company_id}/review", dependencies=guarded)
     def review(request: Request, company_id: int, db: Db,

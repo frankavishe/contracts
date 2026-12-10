@@ -1,6 +1,11 @@
 from friction.models import Company, Signal
-from friction.scoring.drafts import (SENTENCES, label, outreach_draft, problem_summary,
-                                     sentence)
+from friction.scoring.drafts import (
+    SENTENCES,
+    label,
+    outreach_draft,
+    problem_summary,
+    sentence,
+)
 
 URL = "https://clinic.co.tz/"
 

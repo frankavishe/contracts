@@ -162,6 +162,56 @@ send stores nothing.
   `--to` skip suppressed addresses; if every found address is suppressed, `send` asks for `--to`.
 - Marking a lead `rejected` does not add anything to the list, and the list never changes lead
   statuses, scores, signals, found emails or the message history.
+- Since Phase 9, `friction inbox check` (or "Check inbox" in the dashboard) also adds `bounce` and
+  `opt_out` entries, linked to their lead, from hard bounces and opt-out replies.
+
+## Usage (Phase 9 — inbox intake)
+```powershell
+uv run friction inbox check                   # read new messages since the first sent email
+uv run friction inbox check --since 2026-12-01 --limit 100
+uv run friction inbox list                    # matched messages, newest first
+uv run friction inbox list --company 12 -n 20
+```
+Settings in `.env` (never committed):
+```
+IMAP_HOST=imap.example.com
+IMAP_PORT=993
+IMAP_SECURITY=ssl          # ssl | starttls (TLS is required; certificates are verified)
+IMAP_USER=you@example.com
+IMAP_PASSWORD=...          # an app password; never printed or stored
+IMAP_FOLDER=INBOX
+```
+The intake reads the outreach mailbox and records what came back. It runs only when you start it.
+
+- **Read-only.** The folder is opened read-only and messages are fetched with `BODY.PEEK[]`, so
+  nothing is marked read, flagged, moved or deleted, and nothing is ever sent.
+- **Matching.** A message is linked to a sent email by threading first (`In-Reply-To`,
+  `References`, or the original attached to a bounce), then by address: the failed recipient for a
+  bounce, or the sender for anything else. Each sent email now stores its `Message-ID` for this.
+  Messages that match no sent email (newsletters and so on) are recorded only by their key, run
+  and time.
+- **Kinds.** `bounce` (a permanent failure: DSN status `5.x.x`, or a mailer-daemon text naming
+  "user unknown", "does not exist" and the like), `soft_bounce` (`4.x.x`, delayed), `auto_reply`
+  (`Auto-Submitted`, `X-Autoreply`, or an "Out of Office" style subject), `opt_out`, and `reply`.
+- **Suppression.** A hard bounce adds the failed address (reason `bounce`, the DSN status and the
+  date in the note). An opt-out adds the sender and, when a colleague answered, the address we
+  wrote to (reason `opt_out`). Only addresses are added, never domains. Soft bounces,
+  auto-replies and ordinary replies add nothing; an address already on the list is left as it is.
+- **Opt-out rules.** Only the reply's own words count: quoted text (`>` lines, "On … wrote:",
+  "-----Original Message-----", a forwarded `From:`/`Sent:` block) and the signature after `-- `
+  are cut first, so our own 'reply "no thanks"' line in a quote never counts. The phrases are
+  "no thanks", "no thank you", "unsubscribe", "remove me", "not interested", "do not contact" and
+  "don't contact". "stop" counts only as the whole first line ("STOP", "Stop."), so "please stop
+  by our office" is a normal reply.
+- **Once only.** Each message is handled once, by its `Message-ID` (or a fingerprint of From,
+  Date and Subject when it has none). A second check reports everything as already processed.
+  Each check is an `inbox` run in `friction runs`; a mailbox error marks the run failed, keeps the
+  messages already handled, and exits 2 with `Inbox check failed: …`.
+- **Lead status never changes on its own.** A lead page shows an "Inbox" section, and a
+  "Reply received … UTC from …" notice above "Mark replied" when a `contacted` lead has a reply
+  newer than its last sent email. Marking it replied stays your decision.
+- The dashboard's `/inbox` page ("Inbox" in the header) has the "Check inbox" button, the summary
+  of the last check and the newest 100 matched messages with links to their leads.
 
 ## Phases
 1. `001-discovery`: Google Places discovery into SQLite ✅
@@ -172,3 +222,4 @@ send stores nothing.
 6. `006-outreach`: one confirmed email per lead, with history, replies and a daily cap ✅
 7. `007-contact-emails`: public contact emails with evidence, CLI listing and recipient prefill ✅
 8. `008-suppression-list`: addresses and domains that are never emailed, from the dashboard and CLI ✅
+9. `009-inbox-intake`: read-only mailbox check that suppresses bounces and opt-outs and shows replies ✅

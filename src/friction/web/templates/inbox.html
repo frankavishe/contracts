@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Inbox{% endblock %}
+{% block content %}
+<p><a href="/">← Leads</a></p>
+<h1>Inbox</h1>
+<p class="muted">Reads the outreach mailbox for bounces and replies. Nothing is sent, marked, moved or deleted, and lead statuses never change on their own. Each message is handled once.</p>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
+{% if summary %}
+<div class="{{ 'error' if summary.error else 'success' }}" id="summary">
+  {% for line in summary_lines %}<div>{{ line }}</div>{% endfor %}
+  {% if summary.error %}<div>Inbox check failed: {{ summary.error }}</div>{% endif %}
+</div>
+{% endif %}
+
+<section class="card">
+  <h2>Check inbox</h2>
+  {% if imap_problems %}<p class="notice">Inbox not configured: missing {{ imap_problems | join(", ") }}. Set them in <code>.env</code> and restart the dashboard.</p>{% endif %}
+  <form method="post" action="/inbox/check"><button type="submit">Check inbox</button></form>
+</section>
+
+<section class="card">
+  <h2>Recent messages</h2>
+  {% if items %}
+  <table>
+    <thead><tr><th>received (UTC)</th><th>lead</th><th>kind</th><th>from</th><th>subject</th><th>excerpt</th><th>suppressed</th></tr></thead>
+    <tbody>
+    {% for m in items %}
+      <tr>
+        <td class="muted">{{ m.received_at.strftime("%Y-%m-%d %H:%M") if m.received_at else "" }}</td>
+        <td><a href="/leads/{{ m.company_id }}">{{ companies[m.company_id].name if m.company_id in companies else m.company_id }}</a></td>
+        <td>{{ m.kind }}{% if m.status_code %} <span class="muted">{{ m.status_code }}</span>{% endif %}</td>
+        <td>{{ m.sender or "" }}</td>
+        <td>{{ m.subject or "" }}</td>
+        <td>{{ m.excerpt or "" }}</td>
+        <td>{{ m.suppressed | join(", ") }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No inbox messages recorded yet.</p>{% endif %}
+</section>
+{% endblock %}

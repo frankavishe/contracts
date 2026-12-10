@@ -536,3 +536,110 @@ def test_send_without_to_all_suppressed_exits_2(monkeypatch, tmp_path):
     assert ("Not sent: Every contact email found for this lead is suppressed. Use --to."
             in result.output)
     assert sender.sent == [] and _sends(engine) == []
+
+
+# --- Phase 9: inbox intake ----------------------------------------------------------------------
+
+def _inbox_env(monkeypatch, tmp_path, names=(), seed=True, **mailbox_kwargs):
+    from friction.db import init_db, make_engine
+
+    from .fakes import FakeMailbox, load_eml
+    from .test_inbox import seed_sends
+
+    _env(monkeypatch, tmp_path)
+    for k, v in {"IMAP_HOST": "localhost", "IMAP_USER": "me@example.com",
+                 "IMAP_PASSWORD": "s3cret-imap"}.items():
+        monkeypatch.setenv(k, v)
+    engine = make_engine(str(tmp_path / "cli.db"))
+    init_db(engine)
+    leads = seed_sends(engine) if seed else {}
+    box = FakeMailbox([load_eml(n) for n in names], **mailbox_kwargs)
+    monkeypatch.setattr(cli, "_make_mailbox", lambda settings: box)
+    return engine, leads, box
+
+
+def _inbox_runs(engine):
+    from friction.models import Run
+
+    with Session(engine) as s:
+        return [r for r in s.exec(select(Run)).all() if r.stage == "inbox"]
+
+
+INBOX_NAMES = ("dsn_hard.eml", "optout_reply.eml", "reply_ordinary.eml", "newsletter.eml")
+
+
+def test_inbox_check_prints_summary_and_suppressions(monkeypatch, tmp_path):
+    _, leads, box = _inbox_env(monkeypatch, tmp_path, INBOX_NAMES)
+    result = runner.invoke(cli.app, ["inbox", "check", "--limit", "10"])
+    assert result.exit_code == 0, result.output
+    assert box.calls[0][1] == 10
+    assert "Inbox checked (run #1): 4 read, 0 already processed." in result.output
+    assert ("  bounces 1, soft bounces 0, opt-outs 1, auto-replies 0, replies 1, unmatched 1"
+            in result.output)
+    assert "  suppressed 2 new, 0 already suppressed" in result.output
+    assert f"  Suppressed info@clinic.co.tz (bounce, lead #{leads['clinic']})." in result.output
+    assert f"  Suppressed owner@spa.co.tz (opt_out, lead #{leads['spa']})." in result.output
+    again = runner.invoke(cli.app, ["inbox", "check"])
+    assert "4 read, 4 already processed." in again.output
+    assert "inbox" in runner.invoke(cli.app, ["runs"]).output
+
+
+def test_inbox_check_since_option(monkeypatch, tmp_path):
+    from datetime import date
+
+    _, _, box = _inbox_env(monkeypatch, tmp_path)
+    assert runner.invoke(cli.app, ["inbox", "check", "--since", "2026-11-30"]).exit_code == 0
+    assert box.calls == [(date(2026, 11, 30), 500)]
+    assert runner.invoke(cli.app, ["inbox", "check", "--since", "30/11/2026"]).exit_code == 2
+    assert runner.invoke(cli.app, ["inbox", "check", "--limit", "0"]).exit_code == 2
+
+
+def test_inbox_check_not_configured(monkeypatch, tmp_path):
+    engine, _, box = _inbox_env(monkeypatch, tmp_path, INBOX_NAMES)
+    monkeypatch.setenv("IMAP_HOST", "")
+    monkeypatch.setenv("IMAP_PASSWORD", "")
+    result = runner.invoke(cli.app, ["inbox", "check"])
+    assert result.exit_code == 2
+    assert "Inbox not configured: missing IMAP_HOST, IMAP_PASSWORD." in result.output
+    assert box.calls == [] and _inbox_runs(engine) == []
+
+
+def test_inbox_check_nothing_sent(monkeypatch, tmp_path):
+    engine, _, _ = _inbox_env(monkeypatch, tmp_path, INBOX_NAMES, seed=False)
+    result = runner.invoke(cli.app, ["inbox", "check"])
+    assert result.exit_code == 0
+    assert "No outreach sent yet; nothing to match." in result.output
+    assert _inbox_runs(engine) == []
+
+
+def test_inbox_check_failure_hides_password(monkeypatch, tmp_path):
+    from friction.inbox.mailbox import MailboxError
+
+    engine, _, _ = _inbox_env(monkeypatch, tmp_path, INBOX_NAMES,
+                              fail=MailboxError("login failed for s3cret-imap"), fail_after=2)
+    result = runner.invoke(cli.app, ["inbox", "check"])
+    assert result.exit_code == 2
+    assert "Inbox check failed: login failed for ***" in result.output
+    assert "s3cret-imap" not in result.output
+    [r] = _inbox_runs(engine)
+    assert r.status == "failed" and r.found == 2
+
+
+def test_inbox_list(monkeypatch, tmp_path):
+    _, leads, _ = _inbox_env(monkeypatch, tmp_path, INBOX_NAMES)
+    empty = runner.invoke(cli.app, ["inbox", "list"])
+    assert empty.exit_code == 0 and "No inbox messages recorded." in empty.output
+    runner.invoke(cli.app, ["inbox", "check"])
+    result = runner.invoke(cli.app, ["inbox", "list"])
+    assert result.exit_code == 0, result.output
+    assert "received" in result.output and "suppressed" in result.output
+    assert "owner@spa.co.tz" in result.output and "info@clinic.co.tz" in result.output
+    assert "news@shop.example" not in result.output  # unmatched rows are not listed
+    lines = [ln for ln in result.output.splitlines() if "2026-12-0" in ln]
+    assert len(lines) == 3 and "2026-12-08 10:00" in lines[0]  # newest first
+    spa = runner.invoke(cli.app, ["inbox", "list", "--company", str(leads["spa"])])
+    assert "owner@spa.co.tz" in spa.output and "bounce" not in spa.output
+    assert len(runner.invoke(cli.app, ["inbox", "list", "-n", "1"]).output.splitlines()) < \
+        len(result.output.splitlines())
+    unknown = runner.invoke(cli.app, ["inbox", "list", "--company", "999"])
+    assert unknown.exit_code == 2 and "Unknown lead: 999" in unknown.output

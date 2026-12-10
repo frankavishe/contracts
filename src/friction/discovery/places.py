@@ -9,13 +9,13 @@ from friction.net import Pacer, request_with_retry
 SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 MAX_RESULTS = 60
 PAGE_SIZE = 20
-FIELD_MASK = ",".join([
-    "places.id", "places.displayName", "places.formattedAddress", "places.primaryType",
-    "places.primaryTypeDisplayName", "places.nationalPhoneNumber",
-    "places.internationalPhoneNumber", "places.websiteUri", "places.rating",
-    "places.userRatingCount", "places.googleMapsUri", "places.businessStatus",
-    "places.location", "nextPageToken",
-])
+FIELD_MASK = (
+    "places.id,places.displayName,places.formattedAddress,places.primaryType,"
+    "places.primaryTypeDisplayName,places.nationalPhoneNumber,"
+    "places.internationalPhoneNumber,places.websiteUri,places.rating,"
+    "places.userRatingCount,places.googleMapsUri,places.businessStatus,"
+    "places.location,nextPageToken"
+)
 
 
 class PlacesError(RuntimeError):

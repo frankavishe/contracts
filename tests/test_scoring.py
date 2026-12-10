@@ -118,7 +118,7 @@ def test_company_option_touches_one_row(engine):
     b = seed(engine, "B", [("no_whatsapp", 5)])
     run = run_scoring(engine, company_id=b)
     assert scores(engine) == {b: (5, ["no_whatsapp"])}
-    assert (run.query, run.found) == ("company #%d" % b, 1)
+    assert (run.query, run.found) == (f"company #{b}", 1)
     assert a not in scores(engine)
 
 

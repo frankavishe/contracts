@@ -11,7 +11,13 @@ from sqlmodel import Session, col, func, select
 
 from friction.audit.robots import RobotsChecker
 from friction.audit.signals import sync_signals
-from friction.dom.detectors import DOM_CODES, booking_provider, detect_dom, detect_stack, has_whatsapp
+from friction.dom.detectors import (
+    DOM_CODES,
+    booking_provider,
+    detect_dom,
+    detect_stack,
+    has_whatsapp,
+)
 from friction.dom.render import RenderedPage, Renderer, RenderError
 from friction.models import Audit, Company, DomAudit, Run, utcnow
 from friction.net import Pacer
@@ -121,7 +127,7 @@ def run_dom_audit(engine: Engine, auditor: DomAuditor, *, limit: int = 10,
                         run.updated += updated
                     session.add(run)
                     session.commit()
-                except Exception as exc:  # isolate per-company failures (FR-010)
+                except Exception as exc:  # noqa: BLE001  (isolate per-company failures, FR-010)
                     session.rollback()
                     run.skipped += 1
                     notes.append(f"#{cid}: {type(exc).__name__}: {exc}")

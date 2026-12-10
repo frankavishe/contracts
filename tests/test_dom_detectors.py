@@ -1,8 +1,14 @@
 import pytest
 
 from friction.dom.detectors import (
-    DOM_CODES, GENERIC_BOOKING, booking_provider, detect_dom, detect_stack, has_whatsapp,
-    no_online_booking, no_whatsapp,
+    DOM_CODES,
+    GENERIC_BOOKING,
+    booking_provider,
+    detect_dom,
+    detect_stack,
+    has_whatsapp,
+    no_online_booking,
+    no_whatsapp,
 )
 from friction.dom.render import RenderedPage
 

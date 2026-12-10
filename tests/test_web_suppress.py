@@ -5,8 +5,14 @@ import re
 import pytest
 from sqlmodel import Session, select
 
-from friction.models import (Audit, ContactEmail, LeadReview, LeadScore, OutreachMessage,
-                             Suppression)
+from friction.models import (
+    Audit,
+    ContactEmail,
+    LeadReview,
+    LeadScore,
+    OutreachMessage,
+    Suppression,
+)
 from friction.outreach.suppression import add_suppression
 from friction.review.service import set_review
 from friction.scoring.service import run_scoring

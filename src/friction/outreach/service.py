@@ -108,7 +108,7 @@ def build_message(settings: Settings, to: str, subject: str, body: str) -> Email
 
 
 def digest(to: str, subject: str, body: str) -> str:
-    return hashlib.sha256("\x00".join((to, subject, body)).encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{to}\x00{subject}\x00{body}".encode()).hexdigest()
 
 
 # --- queries ----------------------------------------------------------------------------------
@@ -216,14 +216,16 @@ def send_outreach(engine: Engine, sender: Sender, settings: Settings, company_id
         message = OutreachMessage(company_id=company_id, run_id=run.id, recipient=preview.to,
                                   subject=preview.subject, body=preview.body, status="sent")
         run.found = 1
+        msg = build_message(settings, preview.to, preview.subject, preview.body)
         try:
-            sender.send(build_message(settings, preview.to, preview.subject, preview.body))
+            sender.send(msg)
         except (smtplib.SMTPException, OSError) as exc:
             error = scrub(f"{type(exc).__name__}: {exc}", settings)
             message.status, message.error = "failed", error
             run.status, run.error = "failed", error
         else:
             run.new, run.status = 1, "success"
+            message.message_id = msg["Message-ID"]
         run.finished_at = utcnow()
         session.add(message)
         session.add(run)

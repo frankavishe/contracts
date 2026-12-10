@@ -21,9 +21,15 @@ from friction.dom.render import BrowserMissing
 from friction.dom.service import DomAuditor, run_dom_audit
 from friction.models import Company, ContactEmail, DomAudit, Run, Signal, utcnow
 from friction.net import Pacer, make_client
-from friction.outreach.suppression import (REASONS, add_suppression, best_sendable_email,
-                                           domain_warning, list_suppressions,
-                                           remove_suppression, suppression_map)
+from friction.outreach.suppression import (
+    REASONS,
+    add_suppression,
+    best_sendable_email,
+    domain_warning,
+    list_suppressions,
+    remove_suppression,
+    suppression_map,
+)
 from friction.scoring.export import run_export
 from friction.scoring.service import ranked_leads, run_scoring
 
@@ -31,6 +37,9 @@ app = typer.Typer(help="Friction-spotting lead scraper.", no_args_is_help=True)
 suppress_app = typer.Typer(help="Addresses and domains that must never be emailed.",
                            no_args_is_help=True)
 app.add_typer(suppress_app, name="suppress")
+inbox_app = typer.Typer(help="Read the outreach mailbox for bounces and replies (read-only).",
+                        no_args_is_help=True)
+app.add_typer(inbox_app, name="inbox")
 console = Console()
 err_console = Console(stderr=True)
 
@@ -118,7 +127,7 @@ def audit(
         try:
             run = run_audit(engine, auditor, limit=limit, company_id=company, force=force,
                             stale_days=settings.audit_stale_days)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  (report any failure, exit cleanly)
             err_console.print(f"[red]Audit failed:[/red] {exc}")
             raise typer.Exit(1)
     with Session(engine) as session:
@@ -158,7 +167,7 @@ def dom_audit(
                 try:
                     run = run_dom_audit(engine, auditor, limit=limit, company_id=company,
                                         force=force, stale_days=settings.dom_stale_days)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001  (report any failure, exit cleanly)
                     err_console.print(f"[red]DOM audit failed:[/red] {exc}")
                     raise typer.Exit(1)
         except BrowserMissing:
@@ -259,7 +268,7 @@ def score(
     """Score leads from their stored signals (sum of severities)."""
     try:
         run = run_scoring(_engine(), company_id=company)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  (report any failure, exit cleanly)
         err_console.print(f"[red]Scoring failed:[/red] {exc}")
         raise typer.Exit(1)
     console.print(f"Run #{run.id}: scored={run.found} leads={run.new} changed={run.updated}")
@@ -308,6 +317,13 @@ def _make_sender(settings):
     from friction.outreach.sender import SmtpSender
 
     return SmtpSender(settings)
+
+
+def _make_mailbox(settings):
+    """The real read-only mailbox. Tests monkeypatch this (no IMAP in tests)."""
+    from friction.inbox.mailbox import ImapMailbox
+
+    return ImapMailbox(settings)
 
 
 @app.command()
@@ -462,6 +478,73 @@ def runs(limit: Annotated[int, typer.Option("--limit", "-n")] = 20) -> None:
     for r in rows:
         if r.error:
             err_console.print(f"Run #{r.id} error: {r.error}")
+
+
+def _parse_date(value: str | None):
+    if value is None:
+        return None
+    from datetime import date
+
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise typer.BadParameter("use YYYY-MM-DD", param_hint="--since") from None
+
+
+@inbox_app.command("check")
+def inbox_check(
+    since: Annotated[str | None, typer.Option(
+        "--since", help="Read messages received on or after YYYY-MM-DD. "
+                        "Default: the date of the first sent outreach message.")] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1,
+                                       help="At most N messages, oldest first.")] = 500,
+) -> None:
+    """Read the mailbox once (nothing is marked, moved, deleted or sent)."""
+    from friction.inbox import service as inbox
+
+    settings = get_settings()
+    since_date = _parse_date(since)
+    try:
+        summary = inbox.check_inbox(_engine(), _make_mailbox(settings), settings, since=since_date,
+                              limit=limit)
+    except inbox.InboxError as exc:
+        err_console.print(str(exc), markup=False, highlight=False)
+        raise typer.Exit(2)
+    if summary.nothing_sent:
+        console.print(inbox.NOTHING_SENT, markup=False, highlight=False)
+        return
+    if summary.error:
+        err_console.print(f"Inbox check failed: {summary.error}", markup=False, highlight=False)
+        raise typer.Exit(2)
+    for line in inbox.summary_lines(summary):
+        console.print(line, markup=False, highlight=False)
+
+
+@inbox_app.command("list")
+def inbox_list(
+    company: Annotated[int | None, typer.Option("--company", help="Only this lead.")] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1)] = 50,
+) -> None:
+    """Show recorded inbox messages matched to leads, newest first."""
+    from friction.inbox.service import recent_inbox
+
+    with Session(_engine()) as session:
+        if company is not None and session.get(Company, company) is None:
+            err_console.print(f"Unknown lead: {company}", markup=False, highlight=False)
+            raise typer.Exit(2)
+        rows = recent_inbox(session, limit=limit, company_id=company)
+        names = {c.id: c.name for c in session.exec(
+            select(Company).where(col(Company.id).in_({r.company_id for r in rows}))).all()}
+    if not rows:
+        console.print("No inbox messages recorded.")
+        return
+    table = Table("received", "lead", "kind", "from", "subject", "excerpt", "suppressed")
+    for r in rows:
+        table.add_row(r.received_at.strftime("%Y-%m-%d %H:%M") if r.received_at else "",
+                      f"#{r.company_id} {names.get(r.company_id, '')}".strip(), r.kind or "",
+                      r.sender or "", r.subject or "", (r.excerpt or "")[:60],
+                      ", ".join(r.suppressed))
+    console.print(table, markup=False, highlight=False)
 
 
 if __name__ == "__main__":

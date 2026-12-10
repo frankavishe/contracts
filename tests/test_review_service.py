@@ -2,8 +2,15 @@ import pytest
 from sqlmodel import Session, select
 
 from friction.models import LeadReview
-from friction.review.service import (MAX_TEXT, effective_draft, get_review, get_reviews,
-                                     save_draft, set_review, status_of)
+from friction.review.service import (
+    MAX_TEXT,
+    effective_draft,
+    get_review,
+    get_reviews,
+    save_draft,
+    set_review,
+    status_of,
+)
 from friction.scoring.service import count_leads, ranked_leads, run_scoring
 
 from .test_scoring import seed

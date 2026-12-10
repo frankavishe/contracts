@@ -1,15 +1,12 @@
 <!--
 Sync Impact Report
-- Version change: 1.0.0 → 1.1.0 (MINOR: materially expanded guidance in Principle IV)
-- Modified principles: IV. Human in the Loop (no rename) — still forbids automatic, bulk and
-  scheduled outreach; now permits a single human-confirmed email per lead, with send records,
-  sender identification and an opt-out line
-- Modified sections: Technology & Security Constraints — SMTP_* credentials added as secrets
+- Version change: 1.1.0 → 1.1.1 (PATCH: wording; secrets list names IMAP_* credentials)
+- Modified principles: none
+- Modified sections: Technology & Security Constraints — IMAP credentials `IMAP_*` added as
+  secrets (feature 009-inbox-intake reads the user's own outreach mailbox, read-only)
 - Added sections: none
 - Removed sections: none
-- Templates: none require changes (plan template's Constitution Check reads principles at runtime)
-- Superseded promises: 004 FR-008 and 005 FR-009 ("nothing is sent") are superseded for the
-  manual send flow by feature 006-outreach
+- Templates: none require changes
 - Deferred TODOs: none
 -->
 # Friction-Spotting Lead Scraper Constitution
@@ -71,7 +68,8 @@ Rationale: a human stays accountable for every message; records make each send a
 - Python 3.12+ managed with `uv`; packaging via `pyproject.toml` with a `src/friction/` layout.
 - Core libraries: httpx (HTTP), SQLModel/SQLite (storage), Typer (CLI), Playwright (headless
   DOM checks, later phases), FastAPI + Jinja (dashboard, later phase).
-- Secrets (`GOOGLE_PLACES_API_KEY`, `PAGESPEED_API_KEY`, SMTP credentials `SMTP_*`) MUST be read from environment / `.env`
+- Secrets (`GOOGLE_PLACES_API_KEY`, `PAGESPEED_API_KEY`, SMTP credentials `SMTP_*`, IMAP credentials
+  `IMAP_*`) MUST be read from environment / `.env`
   only. `.env`, the SQLite database, and exports MUST be gitignored. Secrets MUST NOT be logged.
 
 ## Development Workflow
@@ -88,4 +86,4 @@ This constitution supersedes other practices for this project. Amendments are ma
 MINOR: new principle/section, PATCH: wording). Every plan's Constitution Check MUST verify
 compliance with Principles I–VI; any deviation MUST be justified in the plan's Complexity Tracking.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-07
+**Version**: 1.1.1 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-08
