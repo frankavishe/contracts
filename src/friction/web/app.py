@@ -29,6 +29,15 @@ from friction.inbox.service import (
     summary_lines,
 )
 from friction.models import Company, DomAudit, LeadScore, Run, Signal, utcnow
+from friction.outreach.follow_up import (
+    OFF,
+    as_utc,
+    due_follow_ups,
+    follow_up_state,
+    follow_up_subject,
+    prepare_follow_up,
+    send_follow_up,
+)
 from friction.outreach.sender import Sender, SmtpSender, smtp_problems
 from friction.outreach.service import (
     SendRefused,
@@ -52,9 +61,12 @@ from friction.outreach.suppression import (
 from friction.review.service import (
     STATUSES,
     effective_draft,
+    generated_follow_up,
     get_review,
     get_reviews,
+    lead_follow_up_draft,
     save_draft,
+    save_follow_up_draft,
     scored_signals,
     set_review,
     status_of,
@@ -136,7 +148,8 @@ def create_app(engine: Engine, settings: Settings | None = None,
                       company_id=company_id, reason=exc.reason)
 
     @app.get("/leads/{company_id}")
-    def lead(request: Request, company_id: int, db: Db, sent: int = 0, failed: int = 0):
+    def lead(request: Request, company_id: int, db: Db, sent: int = 0, failed: int = 0,
+             followed: int = 0):
         company = db.get(Company, company_id)
         if company is None:
             return not_found(request)
@@ -151,6 +164,8 @@ def create_app(engine: Engine, settings: Settings | None = None,
         emails = found_emails(db, company_id)  # rank order; [0] is the best
         last = last_recipient(db, company_id)
         suppressed = suppression_map(db, [e.address for e in emails] + ([last] if last else []))
+        follow_up = follow_up_state(db, settings, company)
+        sent_on = as_utc(follow_up.anchor.sent_at).date() if follow_up.anchor else utcnow().date()
         return render(request, "lead.html", company=company, lead_score=lead_score,
                       signals=signals, dom=dom, review=review, status=status_of(review),
                       closed=company.business_status == CLOSED,
@@ -164,7 +179,55 @@ def create_app(engine: Engine, settings: Settings | None = None,
                       last_recipient=last, suppressed=suppressed,
                       messages=history(db, company_id), just_sent=bool(sent),
                       just_failed=bool(failed), inbox_items=lead_inbox(db, company_id),
-                      reply_received=reply_received(db, company_id))
+                      reply_received=reply_received(db, company_id),
+                      follow_up=follow_up,
+                      follow_up_due_at=follow_up.due_at(settings),
+                      follow_up_draft=lead_follow_up_draft(db, company, sent_on),
+                      follow_up_generated=generated_follow_up(db, company, sent_on),
+                      follow_up_edited=review is not None and review.follow_up_draft is not None,
+                      follow_up_subject=(follow_up_subject(follow_up.parent.subject)
+                                         if follow_up.parent else ""),
+                      just_followed=bool(followed))
+
+    @app.get("/follow-ups")
+    def follow_ups(request: Request, db: Db):
+        now = utcnow()
+        rows = [(s, s.days_waiting(now)) for s in due_follow_ups(db, settings, now=now)]
+        return render(request, "follow_ups.html", rows=rows, off=OFF
+                      if settings.max_follow_ups == 0 else None,
+                      days=settings.follow_up_days, max_follow_ups=settings.max_follow_ups)
+
+    @app.get("/leads/{company_id}/follow-up")
+    def follow_up_preview(request: Request, company_id: int, db: Db, subject: str = ""):
+        try:
+            preview = prepare_follow_up(db, settings, company_id, subject)
+        except SendRefused as exc:
+            return refused(request, company_id, exc)
+        return render(request, "follow_up_confirm.html", p=preview)
+
+    @app.post("/leads/{company_id}/follow-up", dependencies=guarded)
+    def follow_up_send(request: Request, company_id: int,
+                       subject: Annotated[str, Form()] = "",
+                       digest: Annotated[str, Form()] = ""):
+        try:
+            message = send_follow_up(engine, sender, settings, company_id, subject,
+                                     expected_digest=digest)
+        except SendRefused as exc:
+            return refused(request, company_id, exc)
+        if message.status == "sent":
+            return redirect(f"/leads/{company_id}?followed=1#follow-up")
+        return redirect(f"/leads/{company_id}?failed=1#follow-up")
+
+    @app.post("/leads/{company_id}/follow-up-draft", dependencies=guarded)
+    def follow_up_draft_save(request: Request, company_id: int, db: Db,
+                             draft: Annotated[str, Form()] = ""):
+        if db.get(Company, company_id) is None:
+            return not_found(request)
+        try:
+            save_follow_up_draft(db, company_id, draft)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return redirect(f"/leads/{company_id}#follow-up")
 
     @app.get("/leads/{company_id}/send")
     def send_preview(request: Request, company_id: int, db: Db, to: str = "",

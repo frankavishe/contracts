@@ -104,6 +104,8 @@ class LeadReview(SQLModel, table=True):
     status: str = Field(default="new")  # new | to_contact | contacted | replied | rejected
     note: str | None = None
     draft: str | None = None  # user-edited draft; None = use the generated one
+    # Phase 10: user-edited follow-up text; None = use the generated one.
+    follow_up_draft: str | None = None
     updated_at: datetime = Field(default_factory=utcnow)
 
 
@@ -124,6 +126,10 @@ class OutreachMessage(SQLModel, table=True):
     # The Message-ID sent, angle brackets kept. None for failed sends and for sends made before
     # phase 9 (added to existing databases by init_db).
     message_id: str | None = None
+    # Phase 10: "initial" (a first message) or "follow_up"; follow-ups link the sent message
+    # they follow up.
+    kind: str = Field(default="initial")
+    parent_id: int | None = Field(default=None, foreign_key="outreach_message.id")
 
 
 class ContactEmail(SQLModel, table=True):

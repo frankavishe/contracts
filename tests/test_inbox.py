@@ -336,3 +336,35 @@ def test_unexpected_error_marks_run_failed_and_reraises(engine, leads, settings,
     assert only.status == "failed" and only.finished_at is not None
     assert "RuntimeError" in only.error and "s3cret-imap" not in only.error
     assert all_rows(engine, InboxMessage) == []
+
+
+# --- phase 10: replies to follow-ups ------------------------------------------------------------
+
+def test_reply_to_a_follow_up_matches_and_stops_follow_ups(engine, settings):
+    from email.utils import formatdate
+
+    from friction.models import Company, utcnow
+    from friction.outreach.follow_up import follow_up_state
+
+    cid = seed(engine, "Gym")
+    with Session(engine) as s:
+        set_review(s, cid, "contacted")
+    now = utcnow()
+    add_send(engine, cid, "info@gym.co.tz", "<gym-1@example.com>", now - timedelta(days=12))
+    with Session(engine) as s:
+        s.add(OutreachMessage(company_id=cid, recipient="info@gym.co.tz", subject="Re: A quick "
+                              "note", body="Hi", status="sent", kind="follow_up",
+                              message_id="<gym-fu@example.com>", sent_at=now - timedelta(days=6)))
+        s.commit()
+    raw = ("From: Coach <coach@elsewhere.example>\r\nTo: me@example.com\r\n"
+           "Subject: Re: A quick note\r\nMessage-ID: <answer@elsewhere.example>\r\n"
+           "In-Reply-To: <gym-fu@example.com>\r\n"
+           f"Date: {formatdate(usegmt=True)}\r\n\r\nYes, let's talk.\r\n").encode()
+    box = FakeMailbox([raw])
+    summary = check_inbox(engine, box, settings, since=date(2026, 1, 1))
+    assert summary.reply == 1
+    [row] = [r for r in all_rows(engine, InboxMessage) if r.company_id == cid]
+    assert row.kind == "reply"
+    with Session(engine) as s:
+        follow_up = follow_up_state(s, imap_settings(FRICTION_MAX_FOLLOW_UPS=3), s.get(Company, cid))
+    assert not follow_up.due and follow_up.reason.startswith("A reply was received on ")

@@ -4,6 +4,7 @@ Templates never invent a value: when the evidence lacks one, a shorter sentence 
 """
 
 from collections.abc import Callable, Iterable
+from datetime import date
 
 from friction.models import Company, Signal
 
@@ -150,4 +151,19 @@ def outreach_draft(company: Company, signals: Iterable[Signal]) -> str:
              "I looked at how customers find and contact you online and noticed:"]
     lines += [f"- {sentence(s)}" for s in signals]
     lines += ["", OFFER, "", "Best regards,", "[Your name]"]
+    return "\n".join(lines)
+
+
+FOLLOW_UP_OFFER = ("If it would help, I am happy to send a short plan or have a quick call. If "
+                   "now is not a good time, just let me know and I will not follow up again.")
+
+
+def follow_up_draft(company: Company, signals: Iterable[Signal], sent_on: date) -> str:
+    """A short follow-up to the earlier message (phase 10). Only stored facts are used."""
+    summary = problem_summary(signals)
+    about = (f"about a few things I noticed on your website ({summary})" if summary
+             else "about how customers find and contact you online")
+    lines = [f"Hello {company.name} team,", "",
+             (f"I wrote to you on {sent_on:%d %B %Y} {about}. I wanted to check whether my "
+              "note reached you."), "", FOLLOW_UP_OFFER, "", "Best regards,", "[Your name]"]
     return "\n".join(lines)

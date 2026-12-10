@@ -69,3 +69,21 @@ def test_draft_has_greeting_one_line_per_signal_and_placeholder():
     assert bullets == [f"- {sentence(s)}" for s in signals]
     assert lines[-1] == "[Your name]"
     assert "booking" not in draft.lower().split("i build")[0]  # no claim without a signal
+
+
+# --- phase 10: follow-up draft ------------------------------------------------------------------
+
+def test_follow_up_draft_cites_date_and_signals():
+    from datetime import date
+
+    from friction.scoring.drafts import FOLLOW_UP_OFFER, follow_up_draft
+
+    company = Company(place_id="p", name="Clinic")
+    text = follow_up_draft(company, [sig("no_whatsapp"), sig("ssl_invalid", url=URL)],
+                           date(2026, 12, 3))
+    assert text.startswith("Hello Clinic team,\n\nI wrote to you on 03 December 2026 about a few "
+                           "things I noticed on your website (no WhatsApp contact; invalid SSL "
+                           "certificate).")
+    assert FOLLOW_UP_OFFER in text and text.endswith("Best regards,\n[Your name]")
+    bare = follow_up_draft(company, [], date(2026, 12, 3))
+    assert "about how customers find and contact you online." in bare

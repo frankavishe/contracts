@@ -1,11 +1,12 @@
 """Review decisions per lead: status, note and an optional edited draft (research R2)."""
 
 from collections.abc import Iterable
+from datetime import date
 
 from sqlmodel import Session, col, select
 
 from friction.models import Company, LeadReview, LeadScore, Signal, utcnow
-from friction.scoring.drafts import outreach_draft
+from friction.scoring.drafts import follow_up_draft, outreach_draft
 
 STATUSES = ("new", "to_contact", "contacted", "replied", "rejected")
 MAX_TEXT = 10_000
@@ -60,6 +61,19 @@ def save_draft(session: Session, company_id: int, text: str | None) -> LeadRevie
     return review
 
 
+def save_follow_up_draft(session: Session, company_id: int, text: str | None) -> LeadReview:
+    """Store an edited follow-up draft; a blank one restores the generated follow-up draft."""
+    text = text or ""
+    _check_length(text, "follow-up draft")
+    review = _upsert(session, company_id)
+    review.follow_up_draft = text if text.strip() else None
+    review.updated_at = utcnow()
+    session.add(review)
+    session.commit()
+    session.refresh(review)
+    return review
+
+
 def set_status(session: Session, company_id: int, status: str) -> LeadReview:
     """Change only the status; the note and the draft are kept."""
     if status not in STATUSES:
@@ -98,3 +112,15 @@ def lead_draft(session: Session, company: Company) -> str:
     """The draft shown on the lead page and used for sending (research R9)."""
     return effective_draft(company, scored_signals(session, company.id),
                            get_review(session, company.id))
+
+
+def generated_follow_up(session: Session, company: Company, sent_on: date) -> str:
+    return follow_up_draft(company, scored_signals(session, company.id), sent_on)
+
+
+def lead_follow_up_draft(session: Session, company: Company, sent_on: date) -> str:
+    """The follow-up text shown on the lead page and used for sending (phase 10)."""
+    review = get_review(session, company.id)
+    if review is not None and review.follow_up_draft:
+        return review.follow_up_draft
+    return generated_follow_up(session, company, sent_on)

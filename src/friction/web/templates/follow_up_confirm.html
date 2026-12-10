@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Confirm follow-up to {{ p.company.name }}{% endblock %}
+{% block content %}
+<p><a href="/leads/{{ p.company.id }}#follow-up">← {{ p.company.name }}</a></p>
+<h1>Confirm follow-up</h1>
+<p class="notice">Nothing has been sent yet. Check the message, then press "Confirm and send".</p>
+<section class="card">
+  <dl class="kv">
+    <dt>From</dt><dd>{{ p.sender }}</dd>
+    <dt>To</dt><dd>{{ p.to }}</dd>
+    <dt>Subject</dt><dd>{{ p.subject }}</dd>
+    <dt>Follows up</dt><dd>"{{ p.parent.subject }}", sent {{ p.parent.sent_at.strftime("%Y-%m-%d %H:%M") }} UTC</dd>
+    {% if p.in_reply_to %}<dt>In-Reply-To</dt><dd>{{ p.in_reply_to }}</dd>{% endif %}
+  </dl>
+  <pre class="draft">{{ p.body }}</pre>
+</section>
+<form method="post" action="/leads/{{ p.company.id }}/follow-up">
+  <input type="hidden" name="subject" value="{{ p.subject }}">
+  <input type="hidden" name="digest" value="{{ p.digest }}">
+  <p><button type="submit">Confirm and send</button> <a class="button secondary" href="/leads/{{ p.company.id }}#follow-up">Cancel</a></p>
+</form>
+{% endblock %}

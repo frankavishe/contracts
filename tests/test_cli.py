@@ -662,3 +662,77 @@ def test_inbox_list(monkeypatch, tmp_path):
         len(result.output.splitlines())
     unknown = runner.invoke(cli.app, ["inbox", "list", "--company", "999"])
     assert unknown.exit_code == 2 and "Unknown lead: 999" in unknown.output
+
+
+# --- Phase 10: follow-ups ------------------------------------------------------------------------
+
+def _follow_up_env(monkeypatch, tmp_path, days_ago=6, **extra):
+    from datetime import timedelta
+
+    from friction.models import OutreachMessage
+    from friction.review.service import set_review
+
+    utcnow = cli.utcnow
+    engine, sender = _send_env(monkeypatch, tmp_path, **extra)
+    with Session(engine) as s:
+        set_review(s, 1, "contacted")
+        s.add(OutreachMessage(company_id=1, recipient="a@slow.co.tz", subject="A quick note",
+                              body="Hello", status="sent", message_id="<first@example.com>",
+                              sent_at=utcnow() - timedelta(days=days_ago)))
+        s.commit()
+    return engine, sender
+
+
+def test_follow_ups_lists_due_leads(monkeypatch, tmp_path):
+    _follow_up_env(monkeypatch, tmp_path)
+    result = runner.invoke(cli.app, ["follow-ups"])
+    assert result.exit_code == 0, result.output
+    assert "Slow Clinic" in result.output and "a@slow.co.tz" in result.output
+    assert "0/1" in result.output
+
+
+def test_follow_ups_empty_and_off(monkeypatch, tmp_path):
+    _follow_up_env(monkeypatch, tmp_path, days_ago=1)
+    assert "No leads are due for a follow-up." in runner.invoke(cli.app, ["follow-ups"]).output
+    monkeypatch.setenv("FRICTION_MAX_FOLLOW_UPS", "0")
+    assert "Follow-ups are turned off" in runner.invoke(cli.app, ["follow-ups"]).output
+
+
+def test_follow_up_declined_stores_nothing(monkeypatch, tmp_path):
+    engine, sender = _follow_up_env(monkeypatch, tmp_path)
+    result = runner.invoke(cli.app, ["follow-up", "--company", "1"], input="n\n")
+    assert result.exit_code == 0, result.output
+    assert "Subject: Re: A quick note" in result.output
+    assert "In-Reply-To: <first@example.com>" in result.output
+    assert "Not sent." in result.output
+    assert sender.sent == [] and len(_sends(engine)) == 1
+
+
+def test_follow_up_yes_sends_threaded(monkeypatch, tmp_path):
+    engine, sender = _follow_up_env(monkeypatch, tmp_path)
+    result = runner.invoke(cli.app, ["follow-up", "--company", "1", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert "Follow-up sent to a@slow.co.tz" in result.output
+    [msg] = sender.sent
+    assert msg["In-Reply-To"] == "<first@example.com>"
+    assert [m.kind for m in _sends(engine)] == ["initial", "follow_up"]
+    assert "follow_up" in runner.invoke(cli.app, ["runs"]).output
+    again = runner.invoke(cli.app, ["follow-up", "--company", "1", "--yes"])
+    assert again.exit_code == 2 and len(sender.sent) == 1
+
+
+def test_follow_up_not_due_exit_2(monkeypatch, tmp_path):
+    engine, sender = _follow_up_env(monkeypatch, tmp_path, days_ago=1)
+    result = runner.invoke(cli.app, ["follow-up", "--company", "1", "--yes"])
+    assert result.exit_code == 2
+    assert sender.sent == [] and len(_sends(engine)) == 1
+
+
+def test_follow_up_failure_exit_1(monkeypatch, tmp_path):
+    import smtplib
+
+    engine, sender = _follow_up_env(monkeypatch, tmp_path)
+    sender.fail = smtplib.SMTPServerDisconnected("gone")
+    result = runner.invoke(cli.app, ["follow-up", "--company", "1", "--yes"])
+    assert result.exit_code == 1
+    assert [m.status for m in _sends(engine)] == ["sent", "failed"]

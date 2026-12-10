@@ -213,6 +213,32 @@ The intake reads the outreach mailbox and records what came back. It runs only w
 - The dashboard's `/inbox` page ("Inbox" in the header) has the "Check inbox" button, the summary
   of the last check and the newest 100 matched messages with links to their leads.
 
+## Usage (Phase 10 — follow-ups)
+```powershell
+uv run friction inbox check                   # first, so leads that answered drop out
+uv run friction follow-ups                    # contacted leads that are due, longest-waiting first
+uv run friction follow-up --company 12        # shows the exact message, asks before sending
+uv run friction follow-up --company 12 --subject "Re: One more thing" --yes
+```
+- **Due** means: the lead is `contacted` and not closed, its last email went out at least
+  `FRICTION_FOLLOW_UP_DAYS` days ago (default 5), it has had fewer than
+  `FRICTION_MAX_FOLLOW_UPS` follow-ups (default 1; 0 turns follow-ups off), no reply, opt-out or
+  hard bounce has been recorded since its first email, and the address is not suppressed.
+  Auto-replies and soft bounces do not count as answers. A new "send again" email starts a new
+  conversation.
+- **One confirmed message at a time.** A follow-up goes to the same address as the last email,
+  as a reply in the same thread (`Re:` subject, `In-Reply-To` and `References`). It is shown in
+  full before you press "Confirm and send". Nothing is sent on its own, in bulk or on a schedule
+  (constitution v1.2.0).
+- The body is the lead's follow-up draft (generated from the first email's date and the lead's
+  signals, or your edited text) plus the usual signature and opt-out line. Edit it in the lead
+  page's "Follow-up" section; save it empty to restore the generated one.
+- Each attempt is stored in the lead's message history (marked `follow-up`) and recorded as a
+  `follow_up` run. Follow-ups count toward `FRICTION_SEND_DAILY_CAP`. A failed attempt does not
+  use up the limit. The lead stays `contacted`.
+- The dashboard's `/follow-ups` page ("Follow-ups" in the header) lists the due leads with links
+  to their "Follow-up" section.
+
 ## Usage (dashboard pipeline — find leads with buttons)
 Open "Find leads" in the dashboard header (`/pipeline`) to run the pipeline without the CLI:
 
@@ -235,7 +261,7 @@ Open "Find leads" in the dashboard header (`/pipeline`) to run the pipeline with
   conversion audit needs Chromium (`uv run playwright install chromium`). The page names any
   missing key.
 - The dashboard makes these outbound requests (Google Places, PageSpeed, the leads' websites) only
-  when you press a button. Nothing is emailed. The CLI commands work as before.
+  when you press a button. Nothing is emailed from that page. The CLI commands work as before.
 
 ## Phases
 1. `001-discovery`: Google Places discovery into SQLite ✅
@@ -247,3 +273,4 @@ Open "Find leads" in the dashboard header (`/pipeline`) to run the pipeline with
 7. `007-contact-emails`: public contact emails with evidence, CLI listing and recipient prefill ✅
 8. `008-suppression-list`: addresses and domains that are never emailed, from the dashboard and CLI ✅
 9. `009-inbox-intake`: read-only mailbox check that suppresses bounces and opt-outs and shows replies ✅
+10. `010-follow-up`: due list and one confirmed, threaded follow-up per quiet lead ✅

@@ -95,7 +95,9 @@ def sender_line(settings: Settings) -> str:
     return formataddr((settings.smtp_from_name or "", settings.smtp_from or ""))
 
 
-def build_message(settings: Settings, to: str, subject: str, body: str) -> EmailMessage:
+def build_message(settings: Settings, to: str, subject: str, body: str, *,
+                  in_reply_to: str | None = None,
+                  references: list[str] | None = None) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = sender_line(settings)
     msg["To"] = to
@@ -103,6 +105,10 @@ def build_message(settings: Settings, to: str, subject: str, body: str) -> Email
     msg["Date"] = formatdate(localtime=False, usegmt=True)
     domain = (settings.smtp_from or "").rpartition("@")[2] or None
     msg["Message-ID"] = make_msgid(domain=domain)
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+    if references:
+        msg["References"] = " ".join(references)
     msg.set_content(body)
     return msg
 

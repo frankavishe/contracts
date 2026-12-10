@@ -56,3 +56,23 @@ def test_adds_already_suppressed_to_old_inbox_table(tmp_path):
     with engine.connect() as conn:
         assert conn.execute(text("SELECT key, already_suppressed FROM inbox_message")).one() \
             == ("<a@b>", 0)
+
+
+def test_adds_follow_up_columns_to_old_tables(tmp_path):
+    engine = make_engine(str(tmp_path / "pre10.db"))
+    with engine.begin() as conn:
+        conn.execute(text(OLD_TABLE))
+        conn.execute(text("INSERT INTO outreach_message (company_id, recipient, subject, body, "
+                          "sent_at, status) VALUES (1, 'a@b.co.tz', 'Hi', 'Body', "
+                          "'2026-12-01 10:00:00', 'sent')"))
+        conn.execute(text("CREATE TABLE lead_review (id INTEGER PRIMARY KEY, "
+                          "company_id INTEGER NOT NULL UNIQUE, status VARCHAR NOT NULL, "
+                          "note VARCHAR, draft VARCHAR, updated_at DATETIME NOT NULL)"))
+        conn.execute(text("INSERT INTO lead_review (company_id, status, updated_at) "
+                          "VALUES (1, 'contacted', '2026-12-01 10:00:00')"))
+    init_db(engine)
+    init_db(engine)
+    with engine.connect() as conn:
+        assert tuple(conn.execute(text("SELECT kind, parent_id FROM outreach_message")).one()) \
+            == ("initial", None)
+        assert conn.execute(text("SELECT follow_up_draft FROM lead_review")).one() == (None,)

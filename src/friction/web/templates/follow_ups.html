@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Follow-ups{% endblock %}
+{% block content %}
+<h1>Follow-ups</h1>
+{% if off %}
+<p class="notice">{{ off }}</p>
+{% else %}
+<p class="muted">Contacted leads with no reply, opt-out or bounce {{ days }} days after the last email, with fewer than {{ max_follow_ups }} follow-up(s). <a href="/inbox">Check the inbox</a> first so that answered leads drop out. Each follow-up is sent only when you confirm it on the lead's page.</p>
+{% if rows %}
+<table>
+  <thead><tr><th>lead</th><th>to</th><th>last sent (UTC)</th><th class="num">days waiting</th><th class="num">follow-ups</th></tr></thead>
+  <tbody>
+  {% for s, days_waiting in rows %}
+    <tr>
+      <td><a href="/leads/{{ s.company.id }}#follow-up">{{ s.company.name }}</a></td>
+      <td>{{ s.parent.recipient }}</td>
+      <td class="muted">{{ s.parent.sent_at.strftime("%Y-%m-%d") }}</td>
+      <td class="num">{{ days_waiting }}</td>
+      <td class="num">{{ s.follow_ups_sent }} / {{ max_follow_ups }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">No leads are due for a follow-up.</p>{% endif %}
+{% endif %}
+{% endblock %}

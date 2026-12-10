@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     imap_password: SecretStr | None = Field(default=None, alias="IMAP_PASSWORD")
     imap_folder: str = Field(default="INBOX", alias="IMAP_FOLDER")
 
+    # Phase 10: follow-ups (constitution v1.2.0)
+    follow_up_days: int = Field(default=5, ge=1, alias="FRICTION_FOLLOW_UP_DAYS")
+    max_follow_ups: int = Field(default=1, ge=0, alias="FRICTION_MAX_FOLLOW_UPS")  # 0 = off
+
 
 def get_settings() -> Settings:
     return Settings()

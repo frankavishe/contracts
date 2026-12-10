@@ -19,6 +19,9 @@ def init_db(engine: Engine) -> None:
 _LATE_COLUMNS = (
     ("outreach_message", "message_id", "VARCHAR"),  # phase 9, research R1
     ("inbox_message", "already_suppressed", "INTEGER NOT NULL DEFAULT 0"),  # phase 9, T029
+    ("outreach_message", "kind", "VARCHAR NOT NULL DEFAULT 'initial'"),  # phase 10
+    ("outreach_message", "parent_id", "INTEGER REFERENCES outreach_message(id)"),  # phase 10
+    ("lead_review", "follow_up_draft", "VARCHAR"),  # phase 10
 )
 
 

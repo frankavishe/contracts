@@ -344,6 +344,70 @@ def send(
                   "Status is now contacted.")
 
 
+@app.command("follow-ups")
+def follow_ups(limit: Annotated[int, typer.Option("--limit", "-n", min=1)] = 100) -> None:
+    """List contacted leads that are due for a follow-up, the longest-waiting first."""
+    from friction.outreach.follow_up import OFF, due_follow_ups
+
+    settings = get_settings()
+    if settings.max_follow_ups == 0:
+        console.print(OFF, markup=False)
+        return
+    now = utcnow()
+    with Session(_engine()) as session:
+        states = due_follow_ups(session, settings, limit=limit, now=now)
+    if not states:
+        console.print("No leads are due for a follow-up.")
+        return
+    table = Table("id", "name", "to", "last sent", "days", "follow-ups")
+    for s in states:
+        table.add_row(str(s.company.id), escape(s.company.name), escape(s.parent.recipient),
+                      f"{s.parent.sent_at:%Y-%m-%d}", str(s.days_waiting(now)),
+                      f"{s.follow_ups_sent}/{settings.max_follow_ups}")
+    console.print(table)
+
+
+@app.command("follow-up")
+def follow_up(
+    company: Annotated[int, typer.Option("--company", help="The lead's company ID.")],
+    subject: Annotated[str | None, typer.Option(
+        "--subject", help='Default: "Re: " and the earlier subject.')] = None,
+    yes: Annotated[bool, typer.Option("--yes", help="Send without asking.")] = False,
+) -> None:
+    """Send ONE follow-up to a due lead after showing the exact message and confirming."""
+    from friction.outreach.follow_up import prepare_follow_up, send_follow_up
+    from friction.outreach.service import SendRefused
+
+    settings = get_settings()
+    engine = _engine()
+    try:
+        with Session(engine) as session:
+            preview = prepare_follow_up(session, settings, company, subject)
+    except SendRefused as exc:
+        err_console.print(f"[red]Not sent:[/red] {escape(exc.reason)}")
+        raise typer.Exit(2)
+    console.print(f"From:    {preview.sender}", markup=False, highlight=False)
+    console.print(f"To:      {preview.to}", markup=False, highlight=False)
+    console.print(f"Subject: {preview.subject}", markup=False, highlight=False)
+    if preview.in_reply_to:
+        console.print(f"In-Reply-To: {preview.in_reply_to}", markup=False, highlight=False)
+    console.print("", preview.body, sep="\n", markup=False, highlight=False)
+    if not yes and not typer.confirm("Send this follow-up?", default=False):
+        console.print("Not sent.")
+        return
+    try:
+        message = send_follow_up(engine, _make_sender(settings), settings, company,
+                                 preview.subject, expected_digest=preview.digest)
+    except SendRefused as exc:
+        err_console.print(f"[red]Not sent:[/red] {escape(exc.reason)}")
+        raise typer.Exit(2)
+    if message.status != "sent":
+        err_console.print(f"[red]Sending failed:[/red] {message.error}", markup=False)
+        raise typer.Exit(1)
+    console.print(f"Follow-up sent to {message.recipient} (run #{message.run_id}).",
+                  markup=False, highlight=False)
+
+
 @suppress_app.command("add")
 def suppress_add(
     value: Annotated[str, typer.Argument(help="An email address or a bare domain (spa.co.tz).")],

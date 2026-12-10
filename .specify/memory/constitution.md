@@ -1,9 +1,9 @@
 <!--
 Sync Impact Report
-- Version change: 1.1.0 → 1.1.1 (PATCH: wording; secrets list names IMAP_* credentials)
-- Modified principles: none
-- Modified sections: Technology & Security Constraints — IMAP credentials `IMAP_*` added as
-  secrets (feature 009-inbox-intake reads the user's own outreach mailbox, read-only)
+- Version change: 1.1.1 → 1.2.0 (MINOR: Principle IV allows one more confirmed send case)
+- Modified principles: IV. Human in the Loop — a human-confirmed follow-up to a `contacted` lead
+  (feature 010-follow-up), with no reply/opt-out/bounce since its first message, within a
+  per-lead limit, not suppressed and within the daily cap
 - Added sections: none
 - Removed sections: none
 - Templates: none require changes
@@ -45,6 +45,11 @@ Rationale: outreach is only credible when every claim is specific and verifiable
 - The tool MAY send a single email for a single lead only when all of these hold: a human
   clicks Send on that lead, the lead's review status is `to_contact`, and the human has been
   shown the exact message (recipient, subject, body) and confirmed it.
+- The tool MAY also send a single follow-up for a single lead whose review status is
+  `contacted`, only when all of these hold: a human clicks the follow-up action on that lead and
+  confirms after seeing the exact message; no reply, opt-out or bounce has been recorded since
+  the lead's first message of that conversation; the per-lead follow-up limit is not reached;
+  the recipient is not suppressed; and the daily send cap is not reached.
 - Every send attempt, successful or failed, MUST be recorded (recipient, subject, body, time,
   outcome, error) and recorded as a pipeline run.
 - Every message MUST identify the sender (name and address) and include an opt-out line.
@@ -86,4 +91,4 @@ This constitution supersedes other practices for this project. Amendments are ma
 MINOR: new principle/section, PATCH: wording). Every plan's Constitution Check MUST verify
 compliance with Principles I–VI; any deviation MUST be justified in the plan's Complexity Tracking.
 
-**Version**: 1.1.1 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-08
+**Version**: 1.2.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-10

@@ -118,7 +118,7 @@
 <section class="card" id="send">
   <h2>Send email</h2>
   {% if just_sent %}<p class="success">Email sent. The lead is now "contacted".</p>{% endif %}
-  {% if just_failed and messages %}<p class="error">Sending failed: {{ messages[0].error }}</p>{% endif %}
+  {% if just_failed and messages and messages[0].kind != "follow_up" %}<p class="error">Sending failed: {{ messages[0].error }}</p>{% endif %}
   {% if smtp_problems %}
   <p class="notice">Sending is not configured: missing or invalid {{ smtp_problems | join(", ") }}. Set them in <code>.env</code> and restart the dashboard.</p>
   {% elif send_block %}
@@ -133,6 +133,36 @@
   </form>
 </section>
 
+{% if follow_up.anchor %}
+<section class="card" id="follow-up">
+  <h2>Follow-up</h2>
+  {% if just_followed %}<p class="success">Follow-up sent. The lead stays "contacted".</p>{% endif %}
+  {% if just_failed and messages and messages[0].kind == "follow_up" %}<p class="error">Sending failed: {{ messages[0].error }}</p>{% endif %}
+  {% if follow_up.due %}
+  <p>Due since {{ follow_up_due_at.strftime("%Y-%m-%d") }} ({{ follow_up.follow_ups_sent }} follow-up(s) sent). It goes to {{ follow_up.parent.recipient }} as a reply to "{{ follow_up.parent.subject }}".</p>
+  {% else %}
+  <p class="notice">{{ follow_up.reason }}</p>
+  {% endif %}
+  {% if smtp_problems %}
+  <p class="notice">Sending is not configured: missing or invalid {{ smtp_problems | join(", ") }}.</p>
+  {% endif %}
+  <form method="get" action="/leads/{{ company.id }}/follow-up">
+    <fieldset{% if smtp_problems or not follow_up.due %} disabled{% endif %}>
+      <p><label>Subject<br><input type="text" name="subject" value="{{ follow_up_subject }}" size="60" maxlength="200"></label></p>
+      <p><button type="submit">Send follow-up…</button> <span class="muted">You will see the full message before anything is sent.</span></p>
+    </fieldset>
+  </form>
+  <form method="post" action="/leads/{{ company.id }}/follow-up-draft">
+    <p><label>Follow-up draft<br><textarea name="draft" rows="9" maxlength="10000">{{ follow_up_draft }}</textarea></label></p>
+    <p><button type="submit">Save follow-up draft</button> <span class="muted">Save it empty to restore the generated follow-up.</span></p>
+  </form>
+  {% if follow_up_edited %}
+  <h3>Generated follow-up</h3>
+  <pre class="draft">{{ follow_up_generated }}</pre>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card">
   <h2>Message history</h2>
   {% if last_recipient %}<p>Last recipient: {{ last_recipient }} {{ suppress_control(last_recipient) }}</p>{% endif %}
@@ -144,7 +174,7 @@
       <tr>
         <td class="muted">{{ m.sent_at.strftime("%Y-%m-%d %H:%M") }}</td>
         <td>{{ m.recipient }}</td>
-        <td>{{ m.subject }}<details><summary class="muted">message</summary><pre class="draft">{{ m.body }}</pre></details></td>
+        <td>{% if m.kind == "follow_up" %}<span class="status">follow-up</span> {% endif %}{{ m.subject }}<details><summary class="muted">message</summary><pre class="draft">{{ m.body }}</pre></details></td>
         <td>{{ m.status }}{% if m.error %}<br><span class="muted">{{ m.error }}</span>{% endif %}</td>
       </tr>
     {% endfor %}
